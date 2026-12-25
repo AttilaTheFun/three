@@ -1,0 +1,43 @@
+extension Renderer {
+    public nonisolated static let shader = """
+    #include <metal_stdlib>
+    using namespace metal;
+
+    struct Draw {
+        float4x4 clip;
+        float4 tint;
+        float4 options;
+    };
+
+    struct Surface {
+        float4 position [[position]];
+        float2 uv;
+    };
+
+    vertex Surface meshVertex(uint id [[vertex_id]], const device float *vertices [[buffer(0)]],
+                              constant Draw &draw [[buffer(1)]]) {
+        uint i = id * 10u;
+        float3 p = float3(vertices[i], vertices[i+1u], vertices[i+2u]);
+        float v = vertices[i+7u];
+        Surface result;
+        result.position = draw.clip * float4(p, 1.0);
+        result.uv = float2(vertices[i+6u], mix(v, 1.0 - v, draw.options.x));
+        return result;
+    }
+
+    float encodeChannel(float value) {
+        if (value <= 0.0031308) { return value * 12.92; }
+        return 1.055 * pow(value, 0.416666667) - 0.055;
+    }
+
+    fragment float4 meshFragment(Surface input [[stage_in]], constant Draw &draw [[buffer(1)]],
+                                 texture2d<float> image [[texture(0)]], sampler linearSampler [[sampler(0)]]) {
+        float4 color = image.sample(linearSampler, input.uv) * draw.tint;
+        if (color.a < draw.options.y) { discard_fragment(); }
+        if (draw.options.z > 0.5) {
+            color = float4(encodeChannel(color.r), encodeChannel(color.g), encodeChannel(color.b), color.a);
+        }
+        return float4(color.rgb, mix(1.0, color.a, draw.options.w));
+    }
+    """
+}
