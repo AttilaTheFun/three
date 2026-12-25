@@ -1,0 +1,20 @@
+name: main
+on:
+  push:
+    branches: [main]
+jobs:
+  main:
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Configure the Nimbus cache and downloader
+        run: |
+          /opt/nimbus/bin/nimbus job cache-write --wait-for-job 600
+          rc="$(/opt/nimbus/bin/nimbus job bazel-config --no-apple-on-linux)"
+          printf 'import %s\n' "$(realpath "$rc")" > .bazelrc.user
+      - run: swift test
+      - run: bazel build //:ThreeCore

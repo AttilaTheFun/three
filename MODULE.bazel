@@ -1,0 +1,25 @@
+module(name = "three", version = "0.1.1")
+
+bazel_dep(name = "isomer", version = "0.78.1")
+bazel_dep(name = "rules_swift", version = "4.4.0.isomer.5")
+
+swift = use_extension("@rules_swift//swift:extensions.bzl", "swift")
+swift.toolchain(name = "swift_toolchain", swift_version = "6.4.2")
+swift.wasm_sdk(
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    sha256 = "fefd72a074d43d5399e726882760ea457e07a59895737b2b8c20871b1b5009da",
+    implicit_deps = ["@isomer//:implicit_frameworks"],
+    cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
+)
+use_repo(swift, "swift_toolchain", "swift_toolchain_ubuntu24.04-aarch64", "swift_toolchain_xcode")
+
+register_toolchains(
+    "@swift_toolchain//:swift_toolchain_exec_ubuntu24.04",
+    "@swift_toolchain//:cc_toolchain_wasm32_ubuntu24.04",
+    "@swift_toolchain//:swift_toolchain_wasm32_ubuntu24.04",
+    "@swift_toolchain//:swift_toolchain_exec_ubuntu24.04-aarch64",
+    "@swift_toolchain//:cc_toolchain_wasm32_ubuntu24.04-aarch64",
+    "@swift_toolchain//:swift_toolchain_wasm32_ubuntu24.04-aarch64",
+    "@swift_toolchain//:cc_toolchain_wasm32_xcode",
+    "@swift_toolchain//:swift_toolchain_wasm32_xcode",
+)
