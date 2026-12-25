@@ -33,7 +33,7 @@ struct Gallery: App {
         #endif
     }
 
-    var body: some Scene {
+    var body: some SwiftUI.Scene {
         WindowGroup("Three") {
             if let failure {
                 Text(failure)
