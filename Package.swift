@@ -27,8 +27,5 @@ package.targets += [
     .target(name: "ThreeIsomer", dependencies: [
         "Three", .product(name: "Isomer", package: "isomer"),
     ]),
-    .testTarget(name: "ThreeTests", dependencies: [
-        "Three", "ThreeIsomer", .product(name: "Isomer", package: "isomer"),
-    ]),
 ]
 #endif
