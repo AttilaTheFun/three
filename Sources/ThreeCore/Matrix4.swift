@@ -34,3 +34,38 @@ public struct Matrix4: Equatable, Sendable {
                     [-(right + left) / dx, -(top + bottom) / dy, near * depth, 1])
     }
 }
+
+extension Matrix4 {
+    subscript(row row: Int, column column: Int) -> Float {
+        switch column {
+        case 0: x[row]
+        case 1: y[row]
+        case 2: z[row]
+        default: w[row]
+        }
+    }
+
+    public init(position: Vector3, quaternion: Quaternion, scale: Vector3) {
+        self = quaternion.matrix
+        x *= scale.x
+        y *= scale.y
+        z *= scale.z
+        w = SIMD4(position, 1)
+    }
+
+    public var determinant3: Float { dot(x.xyz, cross(y.xyz, z.xyz)) }
+
+    public func invertedAffine() -> Self? {
+        let det = determinant3
+        guard det.isFinite, det != 0 else { return nil }
+        let a = cross(y.xyz, z.xyz) / det
+        let b = cross(z.xyz, x.xyz) / det
+        let c = cross(x.xyz, y.xyz) / det
+        return Self([a.x, b.x, c.x, 0], [a.y, b.y, c.y, 0], [a.z, b.z, c.z, 0],
+                    [-dot(a, w.xyz), -dot(b, w.xyz), -dot(c, w.xyz), 1])
+    }
+}
+
+extension SIMD4 where Scalar == Float {
+    public var xyz: SIMD3<Float> { [x, y, z] }
+}
