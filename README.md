@@ -17,7 +17,7 @@ For an iOS simulator build on a Mac with Xcode, run
 
 ```sh
 cd Examples/Gallery
-xcodebuild -scheme Gallery -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+xcodebuild -project Three.xcodeproj -scheme ThreeGallery -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 
 On Linux, run `swift test` for portable math tests. With Bazelisk and clang installed, `bazel run //:ShaderChecks` builds the same renderer against Isomer Metal and translates both probe entry points to WGSL. The Bazel build uses Isomer 0.78.1, the release pinned in SwiftPM.
