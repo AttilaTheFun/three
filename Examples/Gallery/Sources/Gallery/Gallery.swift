@@ -24,12 +24,21 @@ struct Gallery: App {
     @State private var scene = GalleryScene()
     @State private var failure: String?
 
+    // The DOM host installs its device when the first MetalView mounts.
+    private var canMountSurface: Bool {
+        #if os(WASI)
+        true
+        #else
+        MTLCreateSystemDefaultDevice() != nil
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup("Three") {
             if let failure {
                 Text(failure)
-            } else if let device = MTLCreateSystemDefaultDevice() {
-                MetalView(device: device) { frame in
+            } else if canMountSurface {
+                MetalView() { frame in
                     do { try scene.draw(frame) }
                     catch { failure = String(describing: error) }
                 }

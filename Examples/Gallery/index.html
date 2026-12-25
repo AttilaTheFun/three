@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Three · Gallery</title>
+<link rel="icon" href="data:,">
 <style>
   html,body,#canvas { width:100%; height:100%; margin:0; display:block; background:#121318 }
   #canvas { touch-action:none }
@@ -13,7 +14,7 @@
 <script type="module">
   import { boot } from "./runtime/boot.js";
   try {
-    if (!navigator.gpu) throw new Error("This gallery requires a browser with WebGPU.");
+    if (!navigator.gpu || !await navigator.gpu.requestAdapter()) throw new Error("This gallery requires a browser with WebGPU.");
     await boot({canvas: document.querySelector("#canvas"), wasmURL: "./app.wasm",
                 rendererName: "dom", dependencies: {}});
   } catch (error) {
