@@ -1,0 +1,126 @@
+public enum AssetError: Error, Equatable {
+    case invalidDimension, invalidAttribute(String), invalidIndex(UInt32), incompleteTriangles, sizeOverflow
+}
+
+public struct Vertex: Equatable, Sendable {
+    public var position: Vector3
+    public var normal: Vector3
+    public var uv: SIMD2<Float>
+    public var uv1: SIMD2<Float>
+
+    public init(_ position: Vector3, normal: Vector3 = [0, 0, 1],
+                uv: SIMD2<Float> = .zero, uv1: SIMD2<Float>? = nil) {
+        self.position = position
+        self.normal = normal
+        self.uv = uv
+        self.uv1 = uv1 ?? uv
+    }
+}
+
+public struct GeometryData: Sendable {
+    public struct Attribute: Equatable, Sendable {
+        public enum Semantic: Sendable { case position, normal, uv, uv1 }
+        public enum Format: Sendable { case float2, float3 }
+        public let semantic: Semantic
+        public let format: Format
+        public let offset: Int
+    }
+    public static let stride = 40
+    public static let attributes: [Attribute] = [
+        .init(semantic: .position, format: .float3, offset: 0),
+        .init(semantic: .normal, format: .float3, offset: 12),
+        .init(semantic: .uv, format: .float2, offset: 24),
+        .init(semantic: .uv1, format: .float2, offset: 32),
+    ]
+
+    public let packed: [Float]
+    public let indices: [UInt32]
+    public let minimum, maximum: Vector3
+    public var vertexCount: Int { packed.count / 10 }
+
+    public init(vertices: [Vertex], indices: [UInt32]) throws {
+        guard !indices.isEmpty, indices.count.isMultiple(of: 3) else { throw AssetError.incompleteTriangles }
+        guard vertices.count <= Int.max / Self.stride, indices.count <= Int.max / 4 else {
+            throw AssetError.sizeOverflow
+        }
+        for index in indices where UInt64(index) >= UInt64(vertices.count) {
+            throw AssetError.invalidIndex(index)
+        }
+        var bytes: [Float] = []
+        bytes.reserveCapacity(vertices.count * 10)
+        var low = Vector3(repeating: .infinity), high = -low
+        for v in vertices {
+            for i in 0..<3 {
+                low[i] = min(low[i], v.position[i])
+                high[i] = max(high[i], v.position[i])
+            }
+            // SIMD3<Float> has a fourth padding lane in memory. Never upload it.
+            bytes += [v.position.x, v.position.y, v.position.z, v.normal.x, v.normal.y, v.normal.z,
+                      v.uv.x, v.uv.y, v.uv1.x, v.uv1.y]
+        }
+        guard bytes.allSatisfy(\.isFinite) else { throw AssetError.invalidAttribute("Non-finite vertex") }
+        minimum = low
+        maximum = high
+        packed = bytes
+        self.indices = indices
+    }
+
+    public func position(at index: Int) -> Vector3 {
+        let start = index * 10
+        return [packed[start], packed[start + 1], packed[start + 2]]
+    }
+}
+
+@MainActor
+public class Asset {
+    private static var nextID: UInt64 = 0
+    public let id: UInt64
+    public private(set) var version: UInt64 = 0
+    init() { id = Asset.nextID; Asset.nextID &+= 1 }
+    func changed() { version &+= 1 }
+}
+
+@MainActor
+public class Geometry: Asset {
+    public var data: GeometryData { didSet { changed() } }
+    public init(_ data: GeometryData) { self.data = data }
+    public func clone() -> Geometry { Geometry(data) }
+}
+
+/// The builder converts any typed CPU record to the renderer's explicit byte layout.
+public final class BufferGeometry<Record>: Geometry {
+    public init(vertices: [Record], indices: [UInt32], attributes: (Record) throws -> Vertex) throws {
+        try super.init(GeometryData(vertices: vertices.map(attributes), indices: indices))
+    }
+}
+
+public final class BoxGeometry: Geometry {
+    public init(_ width: Float = 1, _ height: Float = 1, _ depth: Float = 1) {
+        let half = Vector3(width, height, depth) * 0.5
+        precondition(width.isFinite && height.isFinite && depth.isFinite)
+        var vertices: [Vertex] = [], indices: [UInt32] = []
+        // Face order, U and V axes follow Three.js BoxGeometry at the reference pin.
+        func face(_ u: Int, _ v: Int, _ w: Int, _ du: Float, _ dv: Float, _ sign: Float) {
+            let base = UInt32(vertices.count)
+            for row in 0...1 {
+                for col in 0...1 {
+                    var p = Vector3.zero, n = Vector3.zero
+                    p[u] = (col == 0 ? -du : du) * half[u]
+                    p[v] = (row == 0 ? -dv : dv) * half[v]
+                    p[w] = sign * half[w]
+                    n[w] = sign
+                    vertices.append(Vertex(p, normal: n, uv: [Float(col), 1 - Float(row)]))
+                }
+            }
+            indices += [base, base + 2, base + 1, base + 2, base + 3, base + 1]
+        }
+        face(2, 1, 0, -1, -1, 1)
+        face(2, 1, 0, 1, -1, -1)
+        face(0, 2, 1, 1, 1, 1)
+        face(0, 2, 1, 1, -1, -1)
+        face(0, 1, 2, 1, -1, 1)
+        face(0, 1, 2, -1, -1, -1)
+        // All 36 indices address the 24 finite vertices constructed above.
+        super.init(try! GeometryData(vertices: vertices, indices: indices))
+    }
+}
