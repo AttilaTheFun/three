@@ -1,1 +1,91 @@
 import ThreeCore
+import Metal
+
+public typealias Matrix4 = ThreeCore.Matrix4
+
+public enum RenderError: Error, Equatable {
+    case missingDevice(String)
+    case unsupported(String, device: String)
+    case invalidTarget(String)
+    case commandFailed(String)
+}
+
+/// Borrow the host's attachments for one synchronous encoding operation.
+public struct RenderTarget {
+    public let device: any MTLDevice
+    public let queue: any MTLCommandQueue
+    public let pass: MTLRenderPassDescriptor
+    public let drawable: (any MTLDrawable)?
+    public let width: Int
+    public let height: Int
+
+    public init(queue: any MTLCommandQueue, pass: MTLRenderPassDescriptor,
+                drawable: (any MTLDrawable)? = nil) throws {
+        guard let color = pass.colorAttachments[0].texture, color.device === queue.device,
+              color.sampleCount == 1, color.width > 0, color.height > 0 else {
+            throw RenderError.invalidTarget("Expected a single-sample color attachment on the queue's device")
+        }
+        self.device = queue.device
+        self.queue = queue
+        self.pass = pass
+        self.drawable = drawable
+        width = color.width
+        height = color.height
+    }
+
+    public static func offscreen(queue: any MTLCommandQueue, width: Int, height: Int) throws -> Self {
+        guard width > 0, height > 0 else { throw RenderError.invalidTarget("Empty capture") }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .shared
+        guard let texture = queue.device.makeTexture(descriptor: descriptor) else {
+            throw RenderError.unsupported("RGBA8 capture", device: queue.device.name)
+        }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        return try Self(queue: queue, pass: pass)
+    }
+
+    func prepareDepth(reusing cached: inout (any MTLTexture)?) throws {
+        if let existing = pass.depthAttachment.texture {
+            guard existing.width == width, existing.height == height, existing.device === device,
+                  existing.pixelFormat == .depth32Float, existing.sampleCount == 1 else {
+                throw RenderError.invalidTarget("Incompatible depth attachment")
+            }
+            return
+        }
+        if cached?.width != width || cached?.height != height {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .depth32Float, width: width, height: height, mipmapped: false)
+            descriptor.storageMode = .private
+            descriptor.usage = .renderTarget
+            cached = device.makeTexture(descriptor: descriptor)
+        }
+        guard let cached else {
+            throw RenderError.unsupported("depth32Float", device: device.name)
+        }
+        pass.depthAttachment.texture = cached
+        pass.depthAttachment.clearDepth = 1
+        pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.storeAction = .dontCare
+    }
+}
+
+/// The scoped pass also ends on an error path.
+struct RenderPass: ~Copyable {
+    let encoder: any MTLRenderCommandEncoder
+
+    init(_ command: any MTLCommandBuffer, target: RenderTarget) throws {
+        guard command.device === target.device,
+              let encoder = command.makeRenderCommandEncoder(descriptor: target.pass) else {
+            throw RenderError.invalidTarget("Cannot begin render pass")
+        }
+        self.encoder = encoder
+    }
+
+    consuming func finish() { /* deinit ends the pass */ }
+    deinit { encoder.endEncoding() }
+}

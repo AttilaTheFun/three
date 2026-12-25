@@ -23,6 +23,9 @@ package.products = [
     .library(name: "ThreeIsomer", targets: ["ThreeIsomer"]),
 ]
 package.targets += [
+    .testTarget(name: "ThreeTests", dependencies: [
+        "Three", "ThreeIsomer", .product(name: "Isomer", package: "isomer"),
+    ]),
     .target(name: "Three", dependencies: ["ThreeCore"]),
     .target(name: "ThreeIsomer", dependencies: [
         "Three", .product(name: "Isomer", package: "isomer"),

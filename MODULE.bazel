@@ -1,5 +1,6 @@
 module(name = "three", version = "0.1.1")
 
+bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "isomer", version = "0.78.1")
 bazel_dep(name = "rules_swift", version = "4.4.0.isomer.5")
 
@@ -23,3 +24,13 @@ register_toolchains(
     "@swift_toolchain//:cc_toolchain_wasm32_xcode",
     "@swift_toolchain//:swift_toolchain_wasm32_xcode",
 )
+
+bazel_dep(name = "rules_swift_package_manager", version = "1.26.0")
+
+swift_deps = use_extension("@rules_swift_package_manager//:extensions.bzl", "swift_deps")
+swift_deps.from_package(
+    resolved = "//:Package.resolved",
+    swift = "//Dependencies:Package.swift",
+)
+use_repo(swift_deps, "swift_package", "swiftpkg_isomer")
+inject_repo(swift_deps, "isomer")
