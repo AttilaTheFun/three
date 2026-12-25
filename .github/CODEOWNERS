@@ -1,0 +1,5 @@
+# Pull requests that touch these paths need the code owner's review: CI, and
+# what publishes, stamps, signs or notarizes builds, and the license.
+/.github/ @AttilaTheFun
+/LICENSE @AttilaTheFun
+/ThirdParty/ @AttilaTheFun
