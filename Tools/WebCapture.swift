@@ -103,7 +103,7 @@ func checkGallery() throws {
     for _ in 0..<50 {
         if !server.isRunning { throw CaptureError.process("Gallery server") }
         if (try? run("/usr/bin/curl", ["-fsI", url])) != nil {
-            try capture(url: url, output: CommandLine.arguments[3])
+            try capture(url: url + "?ISO_THREE_DEMO=probe", output: CommandLine.arguments[3])
             return
         }
         Thread.sleep(forTimeInterval: 0.1)

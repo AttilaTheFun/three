@@ -1,3 +1,4 @@
+import Foundation
 import Isomer
 import Metal
 import SwiftUI
@@ -7,15 +8,30 @@ import ThreeIsomer
 @MainActor
 final class GalleryScene {
     private var probe: RenderProbe?
+    private var renderer: Renderer?
+    private var cube: CubeDemo?
     private var device: (any MTLDevice)?
+    private let start = ProcessInfo.processInfo.systemUptime
+    private let environment = ProcessInfo.processInfo.environment
 
     func draw(_ frame: MetalViewFrame) throws {
         let target = try RenderTarget(frame: frame)
+        let diagnostic = environment["ISO_THREE_DEMO"] == "probe"
         if device !== frame.device {
-            probe = try RenderProbe(device: frame.device, format: frame.texture.pixelFormat)
+            if diagnostic {
+                probe = try RenderProbe(device: frame.device, format: frame.texture.pixelFormat)
+            } else {
+                renderer = try Renderer(device: frame.device)
+                cube = try CubeDemo(texture: CubeDemo.crate())
+            }
             device = frame.device
         }
-        try probe?.render(into: target)
+        if let probe { try probe.render(into: target) }
+        else if let cube, let renderer {
+            let time = environment["ISO_THREE_TIME"].flatMap(Double.init)
+                ?? (ProcessInfo.processInfo.systemUptime - start)
+            try cube.draw(time: time, target: target, renderer: renderer)
+        }
     }
 }
 
