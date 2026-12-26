@@ -89,6 +89,30 @@ func checkTram(_ first: String, _ second: String) throws {
     guard changed >= 3900 else { throw CaptureError.invalidResponse("Tram motion") }
 }
 
+// Let the renderer fill all three frame slots before observing a still pose.
+// Count allocations after both Reduce Motion and an explicit Pause.
+func checkPausedBuffers(root: String) throws {
+    let result = try request(root + "/execute/async", ["script": """
+        const done = arguments[arguments.length - 1];
+        const original = GPUDevice.prototype.createBuffer;
+        let frames = 0, buffers = 0;
+        GPUDevice.prototype.createBuffer = function(...args) {
+            if (frames >= 6) buffers++;
+            return original.apply(this, args);
+        };
+        function sample() {
+            if (++frames < 12) return requestAnimationFrame(sample);
+            GPUDevice.prototype.createBuffer = original;
+            done(buffers);
+        }
+        requestAnimationFrame(sample);
+        """, "args": []])
+    guard let count = result as? Int, count == 0 else {
+        throw CaptureError.invalidResponse("Paused Tokyo created GPU buffers: \(result)")
+    }
+    print("Paused Tokyo reused its buffers")
+}
+
 func interact(root: String, output: String) throws {
     func snapshot(_ name: String, width: Int, height: Int) throws -> Data {
         Thread.sleep(forTimeInterval: 1.5)
@@ -122,6 +146,7 @@ func interact(root: String, output: String) throws {
     try pointer("mouseReleased", 385, 466)
     let a = try snapshot("paused", width: 512, height: 512)
     let b = try snapshot("still", width: 512, height: 512)
+    try checkPausedBuffers(root: root)
     try pointer("mousePressed", 140, 240)
     for x in stride(from: 150, through: 300, by: 30) { try pointer("mouseMoved", x, 210) }
     try pointer("mouseReleased", 300, 210)
@@ -248,10 +273,12 @@ func checkSite(root: String, url: String, output: String) throws {
         "features": [["name": "prefers-reduced-motion", "value": "reduce"]],
     ])
     try visit("", expecting: ["Play\n", "Reset", "Glen Fox"])
+    try checkPausedBuffers(root: root)
     try choose("Play")
     try expect(["Pause"], at: "play with reduced motion")
     try choose("Pause")
     try expect(["Play\n"], at: "pause again")
+    try checkPausedBuffers(root: root)
     try command("Emulation.setEmulatedMedia", ["features": []])
     try visit("documentation/index.html", expecting: ["Scenes and cameras", "Browse +", "PerspectiveCamera"])
     try choose("Browse +")
