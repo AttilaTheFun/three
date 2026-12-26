@@ -110,7 +110,10 @@ func capture(url: String, output: String, reference: String? = nil, center: [UIn
         }
         let clear = pixel(0, 0), near = pixel(256, 256), far = pixel(341, 256)
         print("Clear \(clear), near \(near), far \(far)")
-        if url.contains("=instances") {
+        if url.hasSuffix("=glb") {
+            if near == [188, 188, 188], pixel(96, 96) == [255, 0, 0], pixel(416, 96) == [0, 255, 0],
+               pixel(96, 416) == [0, 0, 255], pixel(416, 416) == [255, 255, 255] { return }
+        } else if url.contains("=instances") {
             if benchmarkFinished { return }
             if !benchmark && near == [0, 61, 61] && far == [0, 241, 241] { return }
         } else if url.hasSuffix("=lighting") {
@@ -156,6 +159,7 @@ func checkGallery() throws {
                 }
                 return
             }
+            try capture(url: url + "?ISO_THREE_DEMO=glb", output: CommandLine.arguments[3] + ".glb.png")
             try capture(url: url + "?ISO_THREE_DEMO=instances&ISO_THREE_TIME=0",
                         output: CommandLine.arguments[3] + ".instances.png")
             try capture(url: url + "?ISO_THREE_DEMO=probe", output: CommandLine.arguments[3])

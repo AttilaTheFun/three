@@ -1,0 +1,15 @@
+{
+  "example": "Three analytic GLB texture fixture",
+  "upstreamCommit": "ef8cc6431ec0caea30aa9326dcf5d55d83f77391",
+  "source": "Examples/Gallery/Sources/Gallery/ModelDemo.swift",
+  "assets": [{"name": "Swatches.glb", "author": "Three contributors", "license": "Apache-2.0"}],
+  "viewport": [512, 512],
+  "scale": 1,
+  "sampleCount": 1,
+  "toneMapping": "none",
+  "camera": {"position": [0, 0, 0], "orthographicBounds": [-1, 1, 1, -1]},
+  "seed": 0,
+  "captureTimes": [0],
+  "centerRGB": [[188, 188, 188]],
+  "expectedDifferences": ["Base color only with bilinear filtering and clamp-to-edge sampling"]
+}

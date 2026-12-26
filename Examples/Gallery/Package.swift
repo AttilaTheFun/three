@@ -14,6 +14,6 @@ let package = Package(
             .product(name: "Three", package: "Three"),
             .product(name: "ThreeIsomer", package: "Three"),
             .product(name: "Isomer", package: "isomer"),
-        ]),
+        ], resources: [.copy("Assets")]),
     ]
 )

@@ -12,6 +12,8 @@ The [cube example](Examples/Gallery/Sources/Gallery/CubeDemo.swift) uses the sam
 
 Set `ISO_THREE_DEMO=instances` to run [dynamic instancing](Fixtures/Instances/README.md) or `ISO_THREE_DEMO=lighting` for the orthographic transparency test.
 
+Set `ISO_THREE_DEMO=glb` to load an embedded 2 × 2 PNG on a quad. Use `let model = try await GLTFLoader().load(data)` on the main actor and render `model.scene`. The loader accepts GLB 2 files with a single embedded buffer, indexed triangles, float attributes, matrix or TRS transforms, and embedded PNG/JPEG color maps. It rejects required extensions and external resources. The caller supplies the bytes and can override image decoding.
+
 ## Draw a scene
 
 ```swift
@@ -90,4 +92,4 @@ The Apple package targets macOS 13 and iOS 16. The gallery is a separate package
 
 ## License
 
-Three is licensed under [Apache 2.0](LICENSE). The [Three.js license](ThirdParty/Three.js-LICENSE) applies to material adapted from Three.js. Example assets retain their own licenses.
+Three is licensed under [Apache 2.0](LICENSE). The [Three.js license](ThirdParty/Three.js-LICENSE) applies to material adapted from Three.js. The [stb_image notices](ThirdParty/stb_image.md) cover PNG and JPEG decoding. Example assets retain their own licenses.

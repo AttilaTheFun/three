@@ -11,17 +11,35 @@ final class GalleryScene {
     private var renderer: Renderer?
     private var instances: InstancesDemo?
     private var lighting: LightingDemo?
+    private var model: ModelDemo?
+    private var loading = false
+    private var loadError: (any Error)?
     private var cube: CubeDemo?
     private var device: (any MTLDevice)?
     private let start = ProcessInfo.processInfo.systemUptime
     private let environment = ProcessInfo.processInfo.environment
 
+    func load(page: URL?) {
+        guard environment["ISO_THREE_DEMO"] == "glb", !loading else { return }
+        #if os(WASI)
+        guard page != nil else { return }
+        #endif
+        loading = true
+        Task {
+            do { model = try await ModelDemo(page: page) }
+            catch { loadError = error }
+        }
+    }
+
     func draw(_ frame: MetalViewFrame) throws {
+        if let loadError { throw loadError }
         let target = try RenderTarget(frame: frame)
         let diagnostic = environment["ISO_THREE_DEMO"] == "probe"
         if device !== frame.device {
             if diagnostic {
                 probe = try RenderProbe(device: frame.device, format: frame.texture.pixelFormat)
+            } else if environment["ISO_THREE_DEMO"] == "glb" {
+                renderer = try Renderer(device: frame.device)
             } else if environment["ISO_THREE_DEMO"] == "instances" {
                 renderer = try Renderer(device: frame.device)
                 instances = try InstancesDemo(count: environment["ISO_THREE_COUNT"] == "1000" ? 1000 : 10000)
@@ -51,6 +69,9 @@ final class GalleryScene {
         let time = environment["ISO_THREE_TIME"].flatMap(Double.init)
             ?? (ProcessInfo.processInfo.systemUptime - start)
         if let probe { try probe.render(into: target) }
+        else if let model, let renderer {
+            try model.draw(time: time, target: target, renderer: renderer)
+        }
         else if let instances, let renderer {
             try instances.draw(time: time, target: target, renderer: renderer)
         }
@@ -87,6 +108,8 @@ struct Gallery: App {
                     catch { failure = String(describing: error) }
                 }
                 .ignoresSafeArea()
+                .onAppear { scene.load(page: nil) }
+                .onOpenURL { scene.load(page: $0) }
             } else {
                 Text("Three requires a Metal device.")
             }
