@@ -1,5 +1,5 @@
-// Runs only in a disposable macOS desktop VM. Build unsigned packages
-// once and take proof from the Release build and its simulator equivalent.
+// Launch the Bazel-built binaries in a disposable macOS desktop VM.
+// Only the library tests compile here. The app archives stay unchanged.
 import Foundation
 import Metal
 import CoreGraphics
@@ -7,7 +7,7 @@ import CoreGraphics
 let fm = FileManager.default
 let root = URL(fileURLWithPath: fm.currentDirectoryPath)
 let out = root.appendingPathComponent(".ci/captures")
-let build = root.appendingPathComponent(".ci/Derived")
+let build = root.appendingPathComponent(".ci/Expanded")
 try fm.createDirectory(at: out, withIntermediateDirectories: true)
 
 @discardableResult
@@ -30,11 +30,10 @@ func run(_ args: [String], capture: Bool = false, environment: [String:String] =
 }
 
 let packages = root.appendingPathComponent(".ci/packages")
-let proof = ProcessInfo.processInfo.environment["THREE_BUILD_ONLY"] != "1"
 let bench = ProcessInfo.processInfo.environment["THREE_BENCHMARK"] == "1"
-try fm.createDirectory(at: packages, withIntermediateDirectories: true)
+try fm.createDirectory(at: build, withIntermediateDirectories: true)
 try run(["xcodebuild", "-version"])
-if proof {
+do {
     guard let device = MTLCreateSystemDefaultDevice() else { fatalError("No MTLDevice") }
     print("Metal device", device.name)
     let tests = try run(["swift", "test", "--disable-automatic-resolution"], capture: true,
@@ -45,7 +44,7 @@ if proof {
     try results.write(to: out.appendingPathComponent("tests.txt"), atomically: true, encoding: .utf8)
 }
 
-// Generated Info.plists take version fields from Xcode build settings.
+// The release job stamps the shared plist before invoking Bazel.
 func fields(_ url: URL) throws -> [String:String] {
     let info = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil)
     guard let dictionary = info as? [String:Any],
@@ -53,17 +52,15 @@ func fields(_ url: URL) throws -> [String:String] {
           let build = dictionary["CFBundleVersion"] as? String, !build.isEmpty else {
         throw NSError(domain: "Missing version at " + url.path, code: 1)
     }
-    return ["MARKETING_VERSION": version, "CURRENT_PROJECT_VERSION": build]
+    return ["version": version, "build": build]
 }
 let stamped = try fields(root.appendingPathComponent("Examples/Gallery/Info.plist"))
 
-func buildApp(_ destination: String, suffix: String = "") throws -> URL {
-    try run(["xcodebuild", "-quiet", "-project", "Examples/Gallery/Three.xcodeproj",
-             "-scheme", "ThreeGallery", "-derivedDataPath", build.path, "-configuration", "Release",
-             "-destination", destination, "CODE_SIGNING_ALLOWED=NO"] +
-            stamped.map { $0.key + "=" + $0.value } + ["build"])
-    let app = build.appendingPathComponent("Build/Products/Release" + suffix + "/Three.app")
-    let plist = app.appendingPathComponent(suffix.isEmpty ? "Contents/Info.plist" : "Info.plist")
+func unpack(_ archive: String, mac: Bool) throws -> URL {
+    let folder = build.appendingPathComponent(archive)
+    try run(["ditto", "-x", "-k", packages.appendingPathComponent(archive).path, folder.path])
+    let app = folder.appendingPathComponent(mac ? "Three.app" : "Payload/Three.app")
+    let plist = app.appendingPathComponent(mac ? "Contents/Info.plist" : "Info.plist")
     guard try fields(plist) == stamped else { throw NSError(domain: "Wrong app version", code: 1) }
     return app
 }
@@ -124,7 +121,7 @@ func capturePhone() throws {
     print("Simulator", phone.name)
     let id = phone.udid
     if phone.state != "Booted" { try run(sim + ["boot", id]) }
-    let app = try buildApp("id=" + id, suffix: "-iphonesimulator")
+    let app = try unpack("Simulator.ipa", mac: false)
     try run(sim + ["bootstatus", id, "-b"])
     try run(sim + ["status_bar", id, "override", "--time", "9:41", "--dataNetwork", "wifi", "--wifiMode", "active",
                    "--wifiBars", "3", "--cellularMode", "active", "--cellularBars", "4", "--operatorName", "",
@@ -142,20 +139,6 @@ func capturePhone() throws {
     try run(sim + ["terminate", id, bundle])
 }
 
-let mac = try buildApp("platform=macOS,arch=arm64")
-if proof {
-    try captureMac(mac)
-    try capturePhone()
-}
-let phone = try buildApp("generic/platform=iOS", suffix: "-iphoneos")
-let payload = build.appendingPathComponent("Payload")
-try fm.createDirectory(at: payload, withIntermediateDirectories: true)
-try fm.copyItem(at: phone, to: payload.appendingPathComponent("Three.app"))
-// Verify each archive's bundle root on the Mac before copying it back to the signing job.
-for (app, name, plist) in [(mac, "Three.zip", "Three.app/Contents/Info.plist"),
-                           (payload, "Three.ipa", "Payload/Three.app/Info.plist")] {
-    let archive = packages.appendingPathComponent(name)
-    try run(["ditto", "-c", "-k", "--norsrc", "--keepParent", app.path, archive.path])
-    try run(["unzip", "-tq", archive.path, plist])
-}
-print("Apple packages ready")
+try captureMac(unpack("Three.zip", mac: true))
+try capturePhone()
+print("Apple proof ready")

@@ -14,7 +14,7 @@ The Apple gallery uses [Shireworks Kit](https://github.com/AttilaTheFun/shirewor
 
 The gallery opens on [Littlest Tokyo](Examples/Gallery/Sources/Gallery/ModelDemo.swift), a Swift port of the Three.js keyframe animation example. Drag to orbit, pinch to zoom, or pause to inspect the tram. The [model by Glen Fox](ThirdParty/LittlestTokyo.md) is licensed under CC BY 4.0.
 
-On a Mac with Xcode, open [Three.xcodeproj](Examples/Gallery/Three.xcodeproj) and run the ThreeGallery scheme on macOS or an iOS simulator. To run the Mac app from the command line, use `swift run --package-path Examples/Gallery Gallery`.
+On a Mac with Xcode and Bazel, run `bazel run //Examples/Gallery:macos` from the repository root. The gallery requires macOS 14 or iOS 17. The Swift package is also available with `swift run --package-path Examples/Gallery Gallery`.
 
 On Linux with clang and Bazelisk, run `bazel run //Examples/Gallery:web`. Open the printed URL in a WebGPU browser. To capture the scene at one second, set the `ISO_THREE_TIME=1` query parameter or environment variable in the Xcode scheme.
 
@@ -98,11 +98,17 @@ ISO_THREE_DEMO=probe swift run --package-path Examples/Gallery Gallery
 
 Two indexed triangle instances overlap on a blue background. In the offscreen RGBA8 test the left triangle samples an sRGB red value of 128 and writes 55 after conversion to linear space. It sits in front of the green triangle. The test checks the overlap, the green side, the clear color and the depth attachment after resize.
 
-For an iOS simulator build on a Mac with Xcode, run
+Build the iOS simulator app on an Apple silicon Mac with Xcode and Bazel.
 
 ```sh
-cd Examples/Gallery
-xcodebuild -project Three.xcodeproj -scheme ThreeGallery -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+bazel build --ios_multi_cpus=sim_arm64 //Examples/Gallery:ios
+```
+
+The release builder uses the same targets on Linux with Isomer’s Apple cross-toolchain. It needs a Bazel downloader configured for the Apple SDK and the ported tools. The device archive is an intermediate artifact. The release job supplies the signing identities, profiles and Shireworks settings.
+
+```sh
+bazel build -c opt --config=apple_on_linux --macos_cpus=arm64 //Examples/Gallery:macos
+bazel build -c opt --config=apple_on_linux --config=ci_device //Examples/Gallery:ios
 ```
 
 ## Package layout
