@@ -63,7 +63,8 @@ extension UnrealBloomPass {
         glow += mip2.sample(linearFilter, uv).rgb * 0.6;
         glow += mip3.sample(linearFilter, uv).rgb * mix(0.4, 0.8, params.y);
         glow += mip4.sample(linearFilter, uv).rgb * mix(0.2, 1.0, params.y);
-        return float4(glow * params.x, 1.0);
+        // Upstream scales the additive contribution by three to retain its historical intensity.
+        return float4(glow * (3.0 * params.x), 1.0);
     }
 
     struct BloomOutput { float4 curve; float4 scale; };

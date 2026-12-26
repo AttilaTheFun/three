@@ -41,6 +41,8 @@ import Three
     let dim = try await sample(65)
     #expect(abs(dim - 124) <= 1)
     bloom.threshold = 0
+    // The composite uses the r188 multiplier of three before addition.
+    bloom.strength = 1 / 3
     let bright = try await sample(65)
     #expect((225...233).contains(bright))
     let resized = try await sample(31)
