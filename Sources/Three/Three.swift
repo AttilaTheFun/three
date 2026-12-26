@@ -136,6 +136,7 @@ public typealias AssetError = ThreeCore.AssetError
 public typealias SceneError = ThreeCore.SceneError
 public typealias MeshLambertMaterial = ThreeCore.MeshLambertMaterial
 public typealias AmbientLight = ThreeCore.AmbientLight
+public typealias PointLight = ThreeCore.PointLight
 public typealias DirectionalLight = ThreeCore.DirectionalLight
 public typealias DirectionalLightShadow = ThreeCore.DirectionalLightShadow
 public typealias Ray = ThreeCore.Ray
