@@ -56,3 +56,47 @@ import Three
     let black = try await sample(31)
     #expect(black == 0)
 }
+
+@Test @MainActor func independentHDRScenePasses() async throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let queue = try #require(device.makeCommandQueue())
+    let renderer = try Renderer(device: device)
+    let scene = Scene(), camera = OrthographicCamera()
+    camera.position.z = 4
+    let paint = MeshBasicMaterial(color: [1, 0, 0])
+    scene.add(Mesh(geometry: BoxGeometry(), material: paint))
+    let first = try RenderTarget.hdr(queue: queue, width: 32, height: 32)
+    let samples = device.supportsTextureSampleCount(4) ? 4 : 1
+    let second = try RenderTarget.hdr(queue: queue, width: 32, height: 32, samples: samples)
+    let output = try RenderTarget.offscreen(queue: queue, width: 32, height: 32)
+    let mix = try UnrealBloomPass(queue: queue, strength: 0)
+    let image = try #require(output.colorTexture)
+    let (events, completion) = AsyncStream<Bool>.makeStream()
+    defer { completion.finish() }
+    renderer.onFrameComplete = { result in
+        if case .success = result { completion.yield(true) } else { completion.yield(false) }
+    }
+    var iterator = events.makeAsyncIterator()
+    for i in 0..<4 {
+        let submitted = try renderer.render(into: output) { command in
+            paint.color = [1, 0, 0]
+            try renderer.encode(scene, camera: camera, into: first, commandBuffer: command)
+            if i > 0 { #expect(renderer.transientAllocations == 0) }
+            paint.color = [0, 1, 0]
+            try renderer.encode(scene, camera: camera, into: second, commandBuffer: command)
+            if i > 0 { #expect(renderer.transientAllocations == 0) }
+            try mix.encode(try #require(first.colorTexture), over: second.colorTexture,
+                           into: output, commandBuffer: command)
+        }
+        try #require(submitted)
+        let completed = await iterator.next()
+        try #require(completed == true)
+        var pixel = [UInt8](repeating: 0, count: 4)
+        pixel.withUnsafeMutableBytes {
+            image.getBytes($0.baseAddress!, bytesPerRow: 4,
+                           from: MTLRegionMake2D(16, 16, 1, 1), mipmapLevel: 0)
+        }
+        // Reusing the first pass's uniforms within a frame would yield green.
+        #expect(pixel == [255, 255, 0, 255])
+    }
+}

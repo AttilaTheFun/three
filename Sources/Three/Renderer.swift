@@ -56,7 +56,10 @@ public final class Renderer {
     }
 
     private var shadowPass: ShadowPass?
-    private let frames = [Frame(), Frame(), Frame()]
+    // Each scene pass needs distinct CPU-written buffers until the whole
+    // command retires. A slot can reuse the same sequence on its next frame.
+    private var frames = [[Frame()], [Frame()], [Frame()]]
+    private var encoding: (command: any MTLCommandBuffer, slot: Int, next: Int)?
     private var pipelines: [PipelineKey: any MTLRenderPipelineState] = [:]
     private var depthStates: [Bool: any MTLDepthStencilState] = [:]
     private var buffers: [UInt64: Buffers] = [:]
@@ -129,7 +132,7 @@ public final class Renderer {
             throw RenderError.commandFailed("Cannot allocate command buffer")
         }
         let snapshot = try SceneSnapshot(scene, camera: camera)
-        try draw(snapshot, into: target, command: command, frame: frames[lease.slot])
+        try draw(snapshot, into: target, command: command, frame: frames[lease.slot][0])
         commit(command, into: target, retaining: snapshot, lease: consume lease)
     }
 
@@ -143,6 +146,9 @@ public final class Renderer {
             guard let command = target.queue.makeCommandBuffer() else {
                 throw RenderError.commandFailed("Cannot allocate command buffer")
             }
+            let previous = encoding
+            encoding = (command, lease.slot, 0)
+            defer { encoding = previous }
             try encode(command)
             commit(command, into: target, retaining: nil, lease: consume lease)
         }
@@ -168,12 +174,21 @@ public final class Renderer {
         }
     }
 
-    /// The caller owns presentation and commit. Use independent transient
-    /// storage so an abandoned command cannot exhaust the interactive pool.
+    /// The caller owns presentation and commit. For a command supplied by
+    /// render(into:encode:), reuse the retired buffers for this pass. An
+    /// external command uses independent storage and cannot hold a slot.
     public func encode(_ scene: Scene, camera: Camera, into target: RenderTarget,
                        commandBuffer: any MTLCommandBuffer) throws {
         let snapshot = try SceneSnapshot(scene, camera: camera)
-        try draw(snapshot, into: target, command: commandBuffer, frame: Frame())
+        let frame: Frame
+        if let scope = encoding, scope.command === commandBuffer {
+            if frames[scope.slot].count == scope.next { frames[scope.slot].append(Frame()) }
+            frame = frames[scope.slot][scope.next]
+            encoding?.next += 1
+        } else {
+            frame = Frame()
+        }
+        try draw(snapshot, into: target, command: commandBuffer, frame: frame)
         commandBuffer.addCompletedHandler { _ in withExtendedLifetime(snapshot) {} }
     }
 
@@ -374,7 +389,7 @@ public final class Renderer {
         guard previous.immutableVersion != key.version else { return }
 
         // A change switches the geometry to per-slot vertex storage. Only the
-        // retired slot belongs to us. encode(_:...) supplies a fresh Frame
+        // retired slot belongs to us. External commands use a fresh Frame
         // because its caller can hold the command buffer for an arbitrary time.
         let stream = frame.streams[key.id]
         let bytes = data.packed.count * MemoryLayout<Float>.stride
