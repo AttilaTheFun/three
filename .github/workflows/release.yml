@@ -76,7 +76,13 @@ jobs:
           if [ "$KIND" = prerelease ]; then skip=1; fi
           "$BUILD_TOOLS_MAC_VM" --folder "$RUNNER_TEMP/three" --env "THREE_BUILD_ONLY=$skip" \
             --out .ci/packages --out .ci/captures -- swift Tools/NativeProof.swift
-          mv "$RUNNER_TEMP/three/.ci" .ci
+          # nimbus job bazel-config already uses .ci for its downloader and flags.
+          mkdir -p .ci
+          cp -R "$RUNNER_TEMP/three/.ci/." .ci/
+          for package in .ci/packages/Three.ipa .ci/packages/Three.zip; do
+            test -s "$package" || { echo "::error::Missing or empty $package after Mac VM copy-back"; exit 1; }
+          done
+          if [ "$KIND" = release ]; then test -s .ci/captures/tests.txt; fi
       - name: Build the optimized Wasm app and capture the Pages image
         run: |
           bazel build -c opt //Examples/Gallery:web
