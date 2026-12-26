@@ -6,6 +6,6 @@ let package = Package(
     name: "ThreeDependencies",
     dependencies: [
         .package(url: "https://github.com/AttilaTheFun/isomer.git",
-                 revision: "329a457775caab18d4538c878269f5ad91abd5d4"),
+                 exact: "0.80.1"),
     ]
 )

@@ -8,7 +8,7 @@ let package = Package(
         .package(url: "https://github.com/AttilaTheFun/shireworks_kit.git", exact: "0.5.3"),
         .package(name: "Three", path: "../.."),
         .package(url: "https://github.com/AttilaTheFun/isomer.git",
-                 revision: "329a457775caab18d4538c878269f5ad91abd5d4"),
+                 exact: "0.80.1"),
     ],
     targets: [
         .executableTarget(name: "Gallery", dependencies: [
@@ -17,6 +17,6 @@ let package = Package(
             .product(name: "Three", package: "Three"),
             .product(name: "ThreeIsomer", package: "Three"),
             .product(name: "Isomer", package: "isomer"),
-        ], resources: [.copy("Assets")]),
+        ], resources: [.copy("Assets"), .copy("IsomerThirdPartyNotices.txt")]),
     ]
 )

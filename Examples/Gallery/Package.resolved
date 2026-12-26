@@ -1,5 +1,5 @@
 {
-  "originHash" : "585defbad8653779d6d7d9009939da7534ba88432662126039a50a61bdc11bde",
+  "originHash" : "dbe564c3412530ac1a1d1df7edf83c2825e1fdd3cc15ce3471b8768ff1e3284d",
   "pins" : [
     {
       "identity" : "grpc-swift-2",
@@ -24,7 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/isomer.git",
       "state" : {
-        "revision" : "329a457775caab18d4538c878269f5ad91abd5d4"
+        "revision" : "53fdb73e6803088bfd05a8cc87628e0952fad58a",
+        "version" : "0.80.1"
       }
     },
     {
@@ -212,8 +213,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/swiftlang/swift-syntax",
       "state" : {
-        "branch" : "release/6.4.x",
-        "revision" : "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf"
+        "revision" : "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf",
+        "version" : "604.0.0"
       }
     },
     {
