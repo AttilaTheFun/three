@@ -11,6 +11,7 @@ extension View {
                 scene.model?.orbit(x: Float(d.width), y: Float(d.height), ended: false)
                 scene.attractors?.orbit([Float(d.width), Float(d.height)], ended: false)
                 scene.terrain?.orbit([Float(d.width), Float(d.height)], ended: false)
+                scene.scatter?.orbit([Float(d.width), Float(d.height)], ended: false)
                 scene.fox?.orbit([Float(d.width), Float(d.height)], ended: false)
                 scene.environmentDemo?.orbit([Float(d.width), Float(d.height)], ended: false)
                 scene.bloom?.orbit([Float(d.width), Float(d.height)], ended: false)
@@ -20,6 +21,7 @@ extension View {
                 scene.model?.orbit(x: Float(d.width), y: Float(d.height), ended: true)
                 scene.attractors?.orbit([Float(d.width), Float(d.height)], ended: true)
                 scene.terrain?.orbit([Float(d.width), Float(d.height)], ended: true)
+                scene.scatter?.orbit([Float(d.width), Float(d.height)], ended: true)
                 scene.fox?.orbit([Float(d.width), Float(d.height)], ended: true)
                 scene.environmentDemo?.orbit([Float(d.width), Float(d.height)], ended: true)
                 scene.bloom?.orbit([Float(d.width), Float(d.height)], ended: true)
@@ -40,6 +42,7 @@ extension View {
                 scene.model?.magnify(Float($0), ended: false)
                 scene.attractors?.magnify(Float($0), ended: false)
                 scene.terrain?.magnify(Float($0), ended: false)
+                scene.scatter?.magnify(Float($0), ended: false)
                 scene.fox?.magnify(Float($0), ended: false)
                 scene.environmentDemo?.magnify(Float($0), ended: false)
                 scene.bloom?.magnify(Float($0), ended: false)
@@ -48,6 +51,7 @@ extension View {
                 scene.model?.magnify(Float($0), ended: true)
                 scene.attractors?.magnify(Float($0), ended: true)
                 scene.terrain?.magnify(Float($0), ended: true)
+                scene.scatter?.magnify(Float($0), ended: true)
                 scene.fox?.magnify(Float($0), ended: true)
                 scene.environmentDemo?.magnify(Float($0), ended: true)
                 scene.bloom?.magnify(Float($0), ended: true)
@@ -108,6 +112,14 @@ struct InteractiveDemo<Surface: View>: View {
                     FoxControls(demo: fox)
                 } else if let demo = scene.environmentDemo {
                     EnvironmentControls(demo: demo)
+                } else if let demo = scene.scatter {
+                    GeometryReader { proxy in
+                        let wide = proxy.size.width >= 720
+                        ScatterControls(demo: demo)
+                            .padding(.horizontal, wide ? 16 : 0)
+                            .frame(maxWidth: .infinity, alignment: wide ? .trailing : .center)
+                    }
+                    .frame(height: 108)
                 } else if let demo = scene.bloom {
                     BloomControls(demo: demo)
                 } else {
@@ -216,5 +228,48 @@ private struct FoxControls: View {
         .padding(6)
         .background(RoundedRectangle(cornerRadius: 20).fill(Color(red: 0.10, green: 0.10, blue: 0.14).opacity(0.94)))
         .padding(.bottom, 12)
+    }
+}
+
+private struct ScatterControls: View {
+    let demo: ScatterDemo
+    @State private var count = Double(ScatterDemo.capacity)
+    @State private var weighted = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text("Flowers")
+                Slider(value: Binding(get: { count }, set: {
+                    count = $0.rounded()
+                    demo.count = Int(count)
+                }), in: 0...Double(ScatterDemo.capacity))
+                .accessibilityLabel(Text("Flower count"))
+                .frame(width: 138, height: 36)
+                Text(String(Int(count)))
+                    .font(.system(size: 12, design: .monospaced))
+                    .frame(width: 36, alignment: .trailing)
+            }
+            HStack(spacing: 0) {
+                Button(action: {
+                    weighted.toggle()
+                    demo.resample(weighted: weighted)
+                }) {
+                    Text(weighted ? "UV weighted" : "Uniform")
+                        .frame(width: 102, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Change distribution"))
+                galleryControl("shuffle", "Resample") { demo.resample(weighted: weighted) }
+                PlaybackButton { demo.paused = $0 }
+                galleryControl("arrow.counterclockwise", "Reset view") { demo.reset() }
+            }
+        }
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundColor(.white)
+        .padding(6)
+        .background(RoundedRectangle(cornerRadius: 20).fill(Color(red: 0.10, green: 0.10, blue: 0.14).opacity(0.94)))
+        .padding(.bottom, 16)
     }
 }

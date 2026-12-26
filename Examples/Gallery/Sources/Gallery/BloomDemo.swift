@@ -44,14 +44,7 @@ import Three
         let shape = try IcosahedronGeometry(detail: 15)
         // MathUtils.seededRandom(2026) followed by the original nine draws per
         // object. Use double precision until storing the material and pose.
-        var seed: UInt32 = 2026
-        func random() -> Double {
-            seed &+= 0x6D2B79F5
-            var t = (seed ^ (seed >> 15)) &* (seed | 1)
-            t ^= t &+ ((t ^ (t >> 7)) &* (t | 61))
-            return Double(t ^ (t >> 14)) / 4294967296
-        }
-        _ = random()
+        let random = GalleryRandom(seed: 2026).next
         for _ in 0..<50 {
             let hue = random(), light = 0.05 + random() * 0.2
             func channel(_ offset: Double) -> Float {

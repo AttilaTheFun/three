@@ -28,6 +28,7 @@ final class GalleryScene {
     private(set) var environmentDemo: EnvironmentDemo?
     private var lighting: LightingDemo?
     private(set) var fox: FoxDemo?
+    private(set) var scatter: ScatterDemo?
     private(set) var bloom: BloomDemo?
     private var benchmarkFrame = 0
     private(set) var model: ModelDemo?
@@ -54,7 +55,7 @@ final class GalleryScene {
     var interactive: Bool { demo == "tokyo" && environment["ISO_THREE_TIME"] == nil }
     var showsControls: Bool { environment["ISO_THREE_POSTER"] != "1" }
     var showModel: Bool {
-        demo == "tokyo" || demo == "glb" || demo == "fox" || demo == "environment" || demo == "bloom"
+        demo == "tokyo" || demo == "glb" || demo == "fox" || demo == "environment" || demo == "bloom" || demo == "scatter"
     }
 
     func load(page: URL?, done: @escaping @MainActor () -> Void) {
@@ -65,7 +66,13 @@ final class GalleryScene {
         loading = true
         Task {
             do {
-                if demo == "bloom" {
+                if demo == "scatter" {
+                    let demo = try await ScatterDemo(page: page)
+                    if let count = environment["ISO_THREE_COUNT"].flatMap(Int.init),
+                       (0...ScatterDemo.capacity).contains(count) { demo.count = count }
+                    demo.paused = showsPicker
+                    scatter = demo
+                } else if demo == "bloom" {
                     bloom = try await BloomDemo(page: page)
                 } else if demo == "fox" {
                     fox = try await FoxDemo(page: page, shadows: environment["ISO_THREE_SHADOWS"] != "0")
@@ -204,6 +211,16 @@ final class GalleryScene {
             guard probeReady else { return }
             #endif
             try probe.render(into: target)
+        }
+        else if let scatter, let renderer {
+            let timing = environment["ISO_THREE_BENCHMARK"] == "1"
+            // A fixed pose needs every lifecycle step from the seed. Cap
+            // URL seeks to avoid blocking the main actor on unbounded input.
+            let sample = timing ? Double(benchmarkFrame) / 60 : (environment["ISO_THREE_TIME"] != nil ? min(time, 60) : time)
+            let output = try scatter.prepare(time: sample,
+                fixed: timing || environment["ISO_THREE_TIME"] != nil, target: target)
+            guard try renderer.render(scatter.scene, camera: scatter.camera, into: output) else { return }
+            if timing { benchmarkFrame += 1 }
         }
         else if let bloom, let renderer {
             guard try bloom.render(into: target, renderer: renderer, compact: compact,
