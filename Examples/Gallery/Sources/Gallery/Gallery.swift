@@ -38,6 +38,43 @@ final class GalleryScene {
         }
     }
 
+    #if os(WASI)
+    private var probeReady = false
+
+    // WebGPU render-target data reaches the CPU via an asynchronous blit.
+    // Use an odd row width so an unhandled copy pitch cannot go unnoticed.
+    private func verifyReadback(queue: any MTLCommandQueue) async throws {
+        let size = 65
+        let target = try RenderTarget.offscreen(queue: queue, width: size, height: size)
+        let test = try RenderProbe(device: queue.device, format: .rgba8Unorm)
+        guard let texture = target.pass.colorAttachments[0].texture, let command = queue.makeCommandBuffer()
+        else { throw RenderError.commandFailed("Readback command") }
+        try test.encode(into: target, command: command)
+        guard let blit = command.makeBlitCommandEncoder() else { throw RenderError.commandFailed("Readback blit") }
+        blit.synchronize(resource: texture)
+        blit.endEncoding()
+        let success = await withCheckedContinuation { done in
+            command.addCompletedHandler { done.resume(returning: $0.status == .completed) }
+            command.commit()
+        }
+        guard success else { throw RenderError.commandFailed("GPU readback failed") }
+        var rgba = [UInt8](repeating: 0, count: size * size * 4)
+        rgba.withUnsafeMutableBytes {
+            texture.getBytes($0.baseAddress!, bytesPerRow: 4 * size,
+                             from: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0)
+        }
+        func sample(_ x: Int, _ y: Int) -> [UInt8] {
+            let offset = (size * y + x) * 4
+            return Array(rgba[offset..<(offset + 4)])
+        }
+        guard sample(0, 0) == [0, 0, 255, 255], sample(32, 32) == [55, 0, 0, 255],
+              sample(43, 32) == [0, 255, 0, 255] else {
+            throw RenderError.commandFailed("Incorrect WebGPU readback")
+        }
+        print("Three WebGPU offscreen RGBA8 readback passed")
+    }
+    #endif
+
     func draw(_ frame: MetalViewFrame) throws {
         if let loadError { throw loadError }
         let target = try RenderTarget(frame: frame)
@@ -45,6 +82,16 @@ final class GalleryScene {
         if device !== frame.device {
             if diagnostic {
                 probe = try RenderProbe(device: frame.device, format: frame.texture.pixelFormat)
+                #if os(WASI)
+                let queue = target.queue
+                probeReady = false
+                Task {
+                    do {
+                        try await verifyReadback(queue: queue)
+                        if device === queue.device { probeReady = true }
+                    } catch { loadError = error }
+                }
+                #endif
             } else if showModel {
                 renderer = try Renderer(device: frame.device)
             } else if environment["ISO_THREE_DEMO"] == "instances" {
@@ -75,7 +122,12 @@ final class GalleryScene {
         }
         let time = environment["ISO_THREE_TIME"].flatMap(Double.init)
             ?? (ProcessInfo.processInfo.systemUptime - start)
-        if let probe { try probe.render(into: target) }
+        if let probe {
+            #if os(WASI)
+            guard probeReady else { return }
+            #endif
+            try probe.render(into: target)
+        }
         else if let model, let renderer {
             try model.draw(time: time, target: target, renderer: renderer, interactive: interactive)
         }
