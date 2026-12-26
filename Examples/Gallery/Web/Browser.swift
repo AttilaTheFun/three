@@ -302,7 +302,7 @@ private struct ExampleSurface: View {
                     try? await Task.sleep(nanoseconds: 5_000_000_000)
                     if !Task.isCancelled && !drewFrame { waiting = true }
                 }
-                if id == "attractors" || id == "terrain" {
+                if id == "attractors" || id == "terrain" || id == "fox" {
                     InteractiveDemo(scene: scene, surface: surface, inline: true)
                 } else {
                     surface

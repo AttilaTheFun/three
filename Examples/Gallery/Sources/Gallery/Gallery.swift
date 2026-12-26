@@ -26,6 +26,7 @@ final class GalleryScene {
     var particlesPaused = true
     private(set) var terrain: TerrainDemo?
     private var lighting: LightingDemo?
+    private(set) var fox: FoxDemo?
     private(set) var model: ModelDemo?
     private var loading = false
     private var proofStarted = false
@@ -50,7 +51,7 @@ final class GalleryScene {
     var interactive: Bool { demo == "tokyo" && environment["ISO_THREE_TIME"] == nil }
     var showsControls: Bool { environment["ISO_THREE_POSTER"] != "1" }
     var showModel: Bool {
-        demo == "tokyo" || demo == "glb"
+        demo == "tokyo" || demo == "glb" || demo == "fox"
     }
 
     func load(page: URL?, done: @escaping @MainActor () -> Void) {
@@ -60,7 +61,10 @@ final class GalleryScene {
         #endif
         loading = true
         Task {
-            do { model = try await ModelDemo(page: page, tokyo: demo == "tokyo") }
+            do {
+                if demo == "fox" { fox = try await FoxDemo(page: page) }
+                else { model = try await ModelDemo(page: page, tokyo: demo == "tokyo") }
+            }
             catch { loadError = error }
             done()
         }
@@ -189,6 +193,10 @@ final class GalleryScene {
             #endif
             try probe.render(into: target)
         }
+        else if let fox, let renderer {
+            try fox.update(time: time, target: target)
+            try renderer.render(fox.scene, camera: fox.camera, into: target)
+        }
         else if let model, let renderer {
             guard try model.draw(time: time, target: target, renderer: renderer, interactive: interactive) else { return }
         }
@@ -315,7 +323,7 @@ struct GalleryView: View {
                     Color(red: 0.88, green: 0.91, blue: 0.92).ignoresSafeArea()
                     ProgressView("Loading scene…")
                 }
-            } else if scene.demo == "attractors" || scene.demo == "terrain" {
+            } else if scene.demo == "attractors" || scene.demo == "terrain" || scene.demo == "fox" {
                 InteractiveDemo(scene: scene, surface: surface)
             } else if scene.interactive {
                 surface.cameraControls(for: scene)
