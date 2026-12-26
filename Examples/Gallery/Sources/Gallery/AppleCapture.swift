@@ -43,26 +43,34 @@ enum AppleCapture {
         try report.write(to: url, atomically: true, encoding: .utf8)
     }
 
-    static func cube(at directory: String, queue: any MTLCommandQueue) async throws {
+    static func capture(at directory: String, queue: any MTLCommandQueue, tokyo: Bool) async throws {
         let folder = directory == "Documents"
             ? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             : URL(fileURLWithPath: directory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let renderer = try Renderer(device: queue.device)
         let cube = try CubeDemo(texture: CubeDemo.crate())
+        let model = tokyo ? try await ModelDemo(page: nil, tokyo: true) : nil
+        try model?.prepare(renderer: renderer)
+        let prefix = tokyo ? "tokyo" : "cube"
         for time in [0, 1] {
             let target = try RenderTarget.offscreen(queue: queue, width: 512, height: 512)
             guard let command = queue.makeCommandBuffer(), let texture = target.pass.colorAttachments[0].texture else {
-                throw RenderError.commandFailed("Cannot capture cube")
+                throw RenderError.commandFailed("Cannot capture scene")
             }
-            cube.update(time: Double(time), width: target.width, height: target.height)
-            try renderer.encode(cube.scene, camera: cube.camera, into: target, commandBuffer: command)
+            if let model {
+                try model.update(time: Double(time), target: target)
+                try renderer.encode(model.model.scene, camera: model.camera, into: target, commandBuffer: command)
+            } else {
+                cube.update(time: Double(time), width: target.width, height: target.height)
+                try renderer.encode(cube.scene, camera: cube.camera, into: target, commandBuffer: command)
+            }
             let completed = await withCheckedContinuation { result in
                 command.addCompletedHandler { result.resume(returning: $0.status == .completed) }
                 command.commit()
             }
             guard completed else { throw RenderError.commandFailed("GPU capture failed") }
-            try save(texture, to: folder.appendingPathComponent("cube-\(time).png"))
+            try save(texture, to: folder.appendingPathComponent("\(prefix)-\(time).png"))
         }
     }
 

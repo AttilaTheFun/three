@@ -41,18 +41,99 @@ struct Fixture: Decodable {
 func compare(_ actual: Data, output: String, baseline: String) throws {
     let expected = try run("/usr/bin/convert", [baseline, "-alpha", "off", "-depth", "8", "rgb:-"])
     guard expected.count == actual.count else { throw CaptureError.invalidResponse("Reference dimensions") }
-    var beyond = 0
+    let tokyo = baseline.contains("/Tokyo/")
+    var beyond = 0, large = 0
+    var sums = [0, 0, 0]
     for offset in stride(from: 0, to: actual.count, by: 3) {
-        for i in offset..<(offset + 3) where abs(Int(expected[i]) - Int(actual[i])) > 3 {
-            beyond += 1
-            break
+        var delta = 0
+        for channel in 0..<3 {
+            let i = offset + channel
+            let difference = abs(Int(expected[i]) - Int(actual[i]))
+            sums[channel] += difference
+            delta = max(delta, difference)
         }
+        if delta > 3 { beyond += 1 }
+        if delta > 32 { large += 1 }
     }
-    print("\(baseline) — \(beyond) pixels outside 3/255")
-    if beyond * 200 > actual.count / 3 {
-        _ = try run("/usr/bin/convert", [baseline, output, "-compose", "difference", "-composite", output + ".diff.png"])
-        _ = try run("/usr/bin/convert", [baseline, output + ".expected.png"])
-        throw CaptureError.invalidResponse("More than 0.5% of pixels differed")
+    let count = Double(actual.count / 3)
+    let means = sums.map { Double($0) / count }
+    print("\(baseline) — \(beyond) pixels outside 3/255, \(large) outside 32/255, mean errors \(means)")
+    let failed = tokyo
+        ? Double(beyond) > count * 0.006 || Double(large) > count * 0.0003 || means.contains { $0 > 0.19 }
+        : Double(beyond) > count * 0.005
+    if failed {
+        try saveDifference(output: output, baseline: baseline)
+        throw CaptureError.invalidResponse("Pixel comparison failed: " + baseline)
+    }
+}
+
+func saveDifference(output: String, baseline: String) throws {
+    _ = try run("/usr/bin/convert", [baseline, output, "-compose", "difference", "-composite", output + ".diff.png"])
+    _ = try run("/usr/bin/convert", [baseline, output + ".expected.png"])
+}
+
+func checkTram(_ first: String, _ second: String) throws {
+    func crop(_ file: String) throws -> Data {
+        try run("/usr/bin/convert", [file, "-crop", "60x105+450+265", "+repage", "-alpha", "off", "-depth", "8", "rgb:-"])
+    }
+    let a = try crop(first), b = try crop(second)
+    guard a.count == 60 * 105 * 3, b.count == a.count else { throw CaptureError.invalidResponse("Tram crop size") }
+    var changed = 0
+    for i in stride(from: 0, to: a.count, by: 3) {
+        if (i..<(i+3)).contains(where: { abs(Int(a[$0]) - Int(b[$0])) > 32 }) { changed += 1 }
+    }
+    print("Tram pixels in motion: \(changed)")
+    guard changed >= 3900 else { throw CaptureError.invalidResponse("Tram motion") }
+}
+
+func interact(root: String, output: String) throws {
+    func snapshot(_ name: String, width: Int, height: Int) throws -> Data {
+        Thread.sleep(forTimeInterval: 1.5)
+        guard let image = try request(root + "/screenshot") as? String,
+              let data = Data(base64Encoded: image) else { throw CaptureError.invalidResponse(name) }
+        let path = output + "." + name + ".png"
+        try data.write(to: URL(fileURLWithPath: path))
+        let pixels = try run("/usr/bin/convert", [path, "-alpha", "off", "-depth", "8", "rgb:-"])
+        guard pixels.count == width * height * 3 else { throw CaptureError.invalidResponse("Resize") }
+        return pixels
+    }
+    func resize(_ width: Int, _ height: Int) throws {
+        _ = try request(root + "/goog/cdp/execute", [
+            "cmd": "Emulation.setDeviceMetricsOverride",
+            "params": ["width": width, "height": height, "deviceScaleFactor": 1, "mobile": false] as [String: Any],
+        ])
+    }
+    func pointer(_ type: String, _ x: Int, _ y: Int) throws {
+        _ = try request(root + "/goog/cdp/execute", [
+            "cmd": "Input.dispatchMouseEvent",
+            "params": ["type": type, "x": x, "y": y, "button": "left", "buttons": type == "mouseReleased" ? 0 : 1,
+                       "clickCount": 1] as [String: Any],
+        ])
+    }
+    let dom = try request(root + "/execute/sync", ["script": "return document.body.innerText", "args": []])
+    print("Gallery", dom)
+    guard let labels = dom as? String, labels.contains("Glen Fox") else {
+        throw CaptureError.invalidResponse("Missing artist credit")
+    }
+    try pointer("mousePressed", 385, 466)
+    try pointer("mouseReleased", 385, 466)
+    let a = try snapshot("paused", width: 512, height: 512)
+    let b = try snapshot("still", width: 512, height: 512)
+    try pointer("mousePressed", 140, 240)
+    for x in stride(from: 150, through: 300, by: 30) { try pointer("mouseMoved", x, 210) }
+    try pointer("mouseReleased", 300, 210)
+    let rotated = try snapshot("orbit", width: 512, height: 512)
+    try resize(390, 844)
+    let portrait = try snapshot("portrait", width: 390, height: 844)
+    try resize(960, 540)
+    let landscape = try snapshot("landscape", width: 960, height: 540)
+    func varied(_ frame: Data) -> Bool {
+        let center = frame.count / 2
+        return Set(frame[(center - 3000)..<(center + 3000)]).count > 100
+    }
+    print("Paused", a == b, "rotated", rotated != b, "portrait", varied(portrait), "landscape", varied(landscape))
+    guard a == b, rotated != b, varied(portrait), varied(landscape) else {
+        throw CaptureError.invalidResponse("Orbit controls or resize")
     }
 }
 
@@ -110,7 +191,17 @@ func capture(url: String, output: String, reference: String? = nil, center: [UIn
         }
         let clear = pixel(0, 0), near = pixel(256, 256), far = pixel(341, 256)
         print("Clear \(clear), near \(near), far \(far)")
-        if url.hasSuffix("=glb") {
+        if url.hasSuffix("=interactive") {
+            if clear[0] > 180 && clear[0] < 250 && near != clear && near[0] < 160 {
+                try interact(root: root, output: output)
+                return
+            }
+        } else if url.contains("=tokyo") {
+            if near == center, let reference {
+                try compare(samples, output: output, baseline: reference)
+                return
+            }
+        } else if url.hasSuffix("=glb") {
             if near == [188, 188, 188], pixel(96, 96) == [255, 0, 0], pixel(416, 96) == [0, 255, 0],
                pixel(96, 416) == [0, 0, 255], pixel(416, 416) == [255, 255, 255] { return }
         } else if url.contains("=instances") {
@@ -132,6 +223,7 @@ func capture(url: String, output: String, reference: String? = nil, center: [UIn
             }
         } else if clear == [0, 0, 255], near == [55, 0, 0], far == [0, 255, 0] { return }
     }
+    if let reference { try saveDifference(output: output, baseline: reference) }
     throw CaptureError.timedOut
 }
 
@@ -152,6 +244,10 @@ func checkGallery() throws {
     for _ in 0..<50 {
         if !server.isRunning { throw CaptureError.process("Gallery server") }
         if (try? run("/usr/bin/curl", ["-fsI", url])) != nil {
+            if ProcessInfo.processInfo.environment["THREE_INTERACT"] != nil {
+                try capture(url: url + "?test=interactive", output: CommandLine.arguments[3])
+                return
+            }
             if ProcessInfo.processInfo.environment["THREE_BENCHMARK"] != nil {
                 for count in [1000, 10000] {
                     try capture(url: url + "?ISO_THREE_DEMO=instances&ISO_THREE_COUNT=\(count)",
@@ -159,6 +255,16 @@ func checkGallery() throws {
                 }
                 return
             }
+            let path = CommandLine.arguments[3]
+            let tokyo = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: URL(fileURLWithPath: "Fixtures/Tokyo/scene.json")))
+            for (i, time) in tokyo.captureTimes.enumerated() {
+                try capture(url: url + "?ISO_THREE_DEMO=tokyo&ISO_THREE_TIME=\(time)",
+                            output: path + ".tokyo-\(time).png",
+                            reference: "Fixtures/Tokyo/\(time).png", center: tokyo.centerRGB[i])
+            }
+            try checkTram(path + ".tokyo-0.png", path + ".tokyo-1.png")
+            if ProcessInfo.processInfo.environment["THREE_TOKYO"] != nil { return }
+            try capture(url: url + "?test=interactive", output: path + ".gallery.png")
             try capture(url: url + "?ISO_THREE_DEMO=glb", output: CommandLine.arguments[3] + ".glb.png")
             try capture(url: url + "?ISO_THREE_DEMO=instances&ISO_THREE_TIME=0",
                         output: CommandLine.arguments[3] + ".instances.png")
