@@ -84,6 +84,12 @@ public struct GeometryData: Sendable {
         self.indices = indices
     }
 
+    public func vertex(at index: Int) -> Vertex {
+        let i = index * 10
+        return Vertex(position(at: index), normal: [packed[i+3], packed[i+4], packed[i+5]],
+                      uv: [packed[i+6], packed[i+7]], uv1: [packed[i+8], packed[i+9]])
+    }
+
     public func position(at index: Int) -> Vector3 {
         let start = index * 10
         return [packed[start], packed[start + 1], packed[start + 2]]
