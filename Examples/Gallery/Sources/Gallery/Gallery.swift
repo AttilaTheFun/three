@@ -23,7 +23,12 @@ final class GalleryScene {
     private let start = ProcessInfo.processInfo.systemUptime
     private let environment = ProcessInfo.processInfo.environment
 
-    var demo: String { environment["ISO_THREE_DEMO"] ?? "tokyo" }
+    let demo: String
+
+    init(demo: String? = nil) {
+        self.demo = demo ?? environment["ISO_THREE_DEMO"] ?? "tokyo"
+    }
+
     var interactive: Bool { demo == "tokyo" && environment["ISO_THREE_TIME"] == nil }
     var showsControls: Bool { environment["ISO_THREE_POSTER"] != "1" }
     var showModel: Bool {
@@ -84,7 +89,7 @@ final class GalleryScene {
         if let loadError { throw loadError }
         if proofStarted { return }
         let target = try RenderTarget(frame: frame)
-        let diagnostic = environment["ISO_THREE_DEMO"] == "probe"
+        let diagnostic = demo == "probe"
         if device !== frame.device {
             if diagnostic {
                 probe = try RenderProbe(device: frame.device, format: frame.texture.pixelFormat)
@@ -100,10 +105,10 @@ final class GalleryScene {
                 #endif
             } else if showModel {
                 renderer = try Renderer(device: frame.device)
-            } else if environment["ISO_THREE_DEMO"] == "instances" {
+            } else if demo == "instances" {
                 renderer = try Renderer(device: frame.device)
                 instances = try InstancesDemo(count: environment["ISO_THREE_COUNT"] == "1000" ? 1000 : 10000)
-            } else if environment["ISO_THREE_DEMO"] == "lighting" {
+            } else if demo == "lighting" {
                 renderer = try Renderer(device: frame.device)
                 lighting = try LightingDemo()
             } else {
@@ -234,38 +239,47 @@ struct Gallery: App {
 
     var body: some SwiftUI.Scene {
         WindowGroup("Three") {
-            ZStack(alignment: .bottom) {
-                if let failure {
-                    Text(failure).padding()
-                } else if !canMountSurface {
-                    Text("Three requires a Metal device.")
-                } else if scene.showModel && !loaded {
-                    ZStack {
-                        Color(red: 0.88, green: 0.91, blue: 0.92).ignoresSafeArea()
-                        ProgressView("Loading scene…")
-                    }
-                } else if scene.interactive {
-                    surface
-                        .contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 2)
-                            .onChanged { v in scene.model?.orbit(x: Float(v.translation.width), y: Float(v.translation.height), ended: false) }
-                            .onEnded { v in scene.model?.orbit(x: Float(v.translation.width), y: Float(v.translation.height), ended: true) })
-                        .simultaneousGesture(MagnificationGesture()
-                            .onChanged { scene.model?.magnify(Float($0), ended: false) }
-                            .onEnded { scene.model?.magnify(Float($0), ended: true) })
-                    if scene.showsControls { controls }
-                } else {
-                    surface
-                }
+            #if os(WASI)
+            if ProcessInfo.processInfo.environment["ISOMER_BUNDLE_IDENTIFIER"] == "com.LoganShire.Three.Site" {
+                ThreeWebsite()
+            } else {
+                gallery
             }
-            .onAppear { scene.load(page: nil) { loaded = true } }
-            .onOpenURL { scene.load(page: $0) { loaded = true } }
-            #if os(iOS) || os(macOS)
-            .shireworks()
+            #else
+            gallery.shireworks()
             #endif
         }
         #if os(macOS)
         .commands { ShakeKitCommands() }
         #endif
+    }
+
+    private var gallery: some View {
+        ZStack(alignment: .bottom) {
+            if let failure {
+                Text(failure).padding()
+            } else if !canMountSurface {
+                Text("Three requires a Metal device.")
+            } else if scene.showModel && !loaded {
+                ZStack {
+                    Color(red: 0.88, green: 0.91, blue: 0.92).ignoresSafeArea()
+                    ProgressView("Loading scene…")
+                }
+            } else if scene.interactive {
+                surface
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 2)
+                        .onChanged { v in scene.model?.orbit(x: Float(v.translation.width), y: Float(v.translation.height), ended: false) }
+                        .onEnded { v in scene.model?.orbit(x: Float(v.translation.width), y: Float(v.translation.height), ended: true) })
+                    .simultaneousGesture(MagnificationGesture()
+                        .onChanged { scene.model?.magnify(Float($0), ended: false) }
+                        .onEnded { scene.model?.magnify(Float($0), ended: true) })
+                if scene.showsControls { controls }
+            } else {
+                surface
+            }
+        }
+        .onAppear { scene.load(page: nil) { loaded = true } }
+        .onOpenURL { scene.load(page: $0) { loaded = true } }
     }
 }

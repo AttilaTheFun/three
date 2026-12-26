@@ -1,5 +1,7 @@
 import Foundation
 
+/// A node with a transform relative to its parent. Changing the parent also
+/// changes how the local transform maps into world space.
 @MainActor
 open class Object3D {
     private static var nextID: UInt64 = 0
@@ -44,7 +46,8 @@ open class Object3D {
         Object3D.nextID &+= 1
     }
 
-    /// A rejected cycle leaves both hierarchies untouched.
+    /// Moves the child from its current parent to this node. Returns false
+    /// without changing either hierarchy if the operation would create a cycle.
     @discardableResult
     public func add(_ child: Object3D) -> Bool {
         var ancestor: Object3D? = self
@@ -96,7 +99,10 @@ open class Object3D {
     }
 }
 
+/// The root of the hierarchy passed to a renderer. Use add(_:) to attach objects and lights.
 public final class Scene: Object3D {}
+
+/// A node that lets you transform several objects together.
 public final class Group: Object3D {}
 
 @MainActor
@@ -114,8 +120,11 @@ public class Camera: Object3D {
     public func updateProjectionMatrix() { cachedProjection = projection() }
 }
 
+/// A camera that makes distant objects appear smaller.
 public final class PerspectiveCamera: Camera {
+    /// Vertical field of view in degrees before applying zoom.
     public var fov: Float { didSet { cachedProjection = nil } }
+    /// Render target width divided by height. Update this value when the target resizes.
     public var aspect: Float { didSet { cachedProjection = nil } }
     public var near: Float { didSet { cachedProjection = nil } }
     public var far: Float { didSet { cachedProjection = nil } }
@@ -136,6 +145,7 @@ public final class PerspectiveCamera: Camera {
     }
 }
 
+/// A camera whose projected scale is independent of distance.
 public final class OrthographicCamera: Camera {
     public var left: Float { didSet { cachedProjection = nil } }
     public var right: Float { didSet { cachedProjection = nil } }

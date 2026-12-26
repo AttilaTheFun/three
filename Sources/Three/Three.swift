@@ -18,12 +18,24 @@ public struct RenderTarget {
     public let drawable: (any MTLDrawable)?
     public let width: Int
     public let height: Int
+    let samples: Int
 
     public init(queue: any MTLCommandQueue, pass: MTLRenderPassDescriptor,
                 drawable: (any MTLDrawable)? = nil) throws {
         guard let color = pass.colorAttachments[0].texture, color.device === queue.device,
-              color.sampleCount == 1, color.width > 0, color.height > 0 else {
-            throw RenderError.invalidTarget("Expected a single-sample color attachment on the queue's device")
+              color.width > 0, color.height > 0 else {
+            throw RenderError.invalidTarget("Expected a color attachment on the queue's device")
+        }
+        samples = color.sampleCount
+        if samples != 1 {
+            let attachment = pass.colorAttachments[0]!
+            guard samples == 4, color.textureType == .type2DMultisample,
+                  attachment.storeAction == .multisampleResolve,
+                  let resolve = attachment.resolveTexture, resolve.device === queue.device,
+                  resolve.width == color.width, resolve.height == color.height,
+                  resolve.sampleCount == 1, resolve.pixelFormat == color.pixelFormat else {
+                throw RenderError.invalidTarget("Expected a matching 4× color resolve")
+            }
         }
         self.device = queue.device
         self.queue = queue
@@ -52,14 +64,18 @@ public struct RenderTarget {
     func prepareDepth(reusing cached: inout (any MTLTexture)?) throws {
         if let existing = pass.depthAttachment.texture {
             guard existing.width == width, existing.height == height, existing.device === device,
-                  existing.pixelFormat == .depth32Float, existing.sampleCount == 1 else {
+                  existing.pixelFormat == .depth32Float, existing.sampleCount == samples else {
                 throw RenderError.invalidTarget("Incompatible depth attachment")
             }
             return
         }
-        if cached?.width != width || cached?.height != height {
+        if cached?.width != width || cached?.height != height || cached?.sampleCount != samples {
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(
                 pixelFormat: .depth32Float, width: width, height: height, mipmapped: false)
+            if samples > 1 {
+                descriptor.textureType = .type2DMultisample
+                descriptor.sampleCount = samples
+            }
             descriptor.storageMode = .private
             descriptor.usage = .renderTarget
             cached = device.makeTexture(descriptor: descriptor)

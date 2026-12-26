@@ -52,7 +52,8 @@ public final class RenderProbe {
     }
 
     public func encode(into target: RenderTarget, command: any MTLCommandBuffer) throws {
-        guard target.device === pipeline.device, target.pass.colorAttachments[0].texture?.pixelFormat == format else {
+        guard target.device === pipeline.device, target.samples == 1,
+              target.pass.colorAttachments[0].texture?.pixelFormat == format else {
             throw RenderError.invalidTarget("Probe pipeline does not match target")
         }
         try target.prepareDepth(reusing: &depth)

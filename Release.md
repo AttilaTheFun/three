@@ -1,10 +1,18 @@
-Three brings the Three.js scene model to Swift 6. The first release includes the **Littlest Tokyo** gallery for **Mac, iPhone, iPad and the web**. Drag to orbit, zoom in on the shops, or pause as the tram passes. The same Swift scene and Metal shaders run on Apple Metal and on Isomer’s WebGPU backend.
+**Littlest Tokyo** now runs directly on [Three’s homepage](https://attilathefun.github.io/three/). Drag to orbit, zoom in on the shops, or pause as the tram passes. The same Swift scene and Metal shaders run on Apple Metal and Isomer’s WebGPU backend. With Reduce Motion enabled, choose **Play** to start the animation.
+
+## Explore Three in Swift
+
+- [Quick Start](https://attilathefun.github.io/three/quick-start/) walks through a textured cube with highlighted Swift code from the gallery.
+- [Documentation](https://attilathefun.github.io/three/documentation/) combines five guides with searchable API declarations from the Swift symbol graphs.
+- [Examples](https://attilathefun.github.io/three/examples/) lets you switch between Tokyo, the cube, 10,000 instances, lighting and blending, and an embedded GLB.
+
+The site uses Isomer’s DOM renderer for text and controls and MetalView for each live scene. Its initial HTML comes from the same Swift views. Three now supports multisampled render targets, and Bazel builds the gallery for Apple devices and the web.
 
 ## Try the gallery
 
 - **Web** — [Open Littlest Tokyo](https://attilathefun.github.io/three/app/) in a WebGPU browser.
 - **Mac** — Choose **Applications → Three** in Shireworks or download the notarized disk image. Requires macOS 14 or later.
-- **iPhone and iPad** — Install Three through Shireworks on a device listed in the development profile. Requires iOS 17 or iPadOS 17 or later. For other devices, [build the gallery in Xcode](https://github.com/AttilaTheFun/three#run-from-source).
+- **iPhone and iPad** — Install Three through Shireworks on a device listed in the development profile. Requires iOS 17 or iPadOS 17 or later. For other devices, [build the gallery with Bazel](https://github.com/AttilaTheFun/three#run-from-source) and sign it with your development team.
 
 Launch Three once after installation. Shireworks Kit records the installed version so it appears in Applications on Mac and iPhone. To report a bug, shake the device or choose Help → Report a Bug on Mac. With a shared GitHub sign-in, the gallery can automatically file crash reports as public issues on its next launch.
 

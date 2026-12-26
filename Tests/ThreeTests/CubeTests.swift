@@ -33,8 +33,31 @@ private final class CubeDemo {
     ])
     let demo = CubeDemo(texture: texture)
     let renderer = try Renderer(device: device)
-    for width in [256, 384] {
-        let target = try RenderTarget.offscreen(queue: queue, width: width, height: 256)
+    // Switch sample counts without resizing. Both the depth cache and
+    // the pipeline cache must distinguish a resolve pass from an ordinary one.
+    var cases = [(256, 1), (384, 1)]
+    if device.supportsTextureSampleCount(4) { cases += [(384, 4), (384, 1)] }
+    var counts = Set<Int>()
+    for (width, samples) in cases {
+        counts.insert(samples)
+        var target = try RenderTarget.offscreen(queue: queue, width: width, height: 256)
+        let output = try #require(target.pass.colorAttachments[0].texture)
+        if samples > 1 {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .rgba8Unorm, width: width, height: 256, mipmapped: false)
+            descriptor.textureType = .type2DMultisample
+            descriptor.sampleCount = samples
+            descriptor.storageMode = .private
+            descriptor.usage = .renderTarget
+            let pass = MTLRenderPassDescriptor()
+            let multisample = try #require(device.makeTexture(descriptor: descriptor))
+            pass.colorAttachments[0].texture = multisample
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].storeAction = .multisampleResolve
+            #expect(throws: RenderError.self) { try RenderTarget(queue: queue, pass: pass) }
+            pass.colorAttachments[0].resolveTexture = output
+            target = try RenderTarget(queue: queue, pass: pass)
+        }
         demo.camera.aspect = Float(width) / 256
         let command = try #require(queue.makeCommandBuffer())
         try renderer.encode(demo.scene, camera: demo.camera, into: target, commandBuffer: command)
@@ -44,10 +67,10 @@ private final class CubeDemo {
             command.commit()
         }
         try #require(success)
-        #expect(renderer.pipelineCount == 1)
+        #expect(renderer.pipelineCount == counts.count)
+        #expect(target.pass.depthAttachment.texture?.sampleCount == samples)
         #expect(renderer.drawCount == 1)
         #expect(renderer.uploadedBytes == (width == 256 ? 24 * 40 + 36 * 4 + 16 : 0))
-        let output = try #require(target.pass.colorAttachments[0].texture)
         func sample(_ x: Int, _ y: Int) -> [UInt8] {
             var pixel = [UInt8](repeating: 0, count: 4)
             pixel.withUnsafeMutableBytes {
