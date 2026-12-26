@@ -45,11 +45,27 @@ if proof {
     try results.write(to: out.appendingPathComponent("tests.txt"), atomically: true, encoding: .utf8)
 }
 
+// Generated Info.plists take version fields from Xcode build settings.
+func fields(_ url: URL) throws -> [String:String] {
+    let info = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil)
+    guard let dictionary = info as? [String:Any],
+          let version = dictionary["CFBundleShortVersionString"] as? String, !version.isEmpty,
+          let build = dictionary["CFBundleVersion"] as? String, !build.isEmpty else {
+        throw NSError(domain: "Missing version at " + url.path, code: 1)
+    }
+    return ["MARKETING_VERSION": version, "CURRENT_PROJECT_VERSION": build]
+}
+let stamped = try fields(root.appendingPathComponent("Examples/Gallery/Info.plist"))
+
 func buildApp(_ destination: String, suffix: String = "") throws -> URL {
     try run(["xcodebuild", "-quiet", "-project", "Examples/Gallery/Three.xcodeproj",
              "-scheme", "ThreeGallery", "-derivedDataPath", build.path, "-configuration", "Release",
-             "-destination", destination, "CODE_SIGNING_ALLOWED=NO", "build"])
-    return build.appendingPathComponent("Build/Products/Release" + suffix + "/Three.app")
+             "-destination", destination, "CODE_SIGNING_ALLOWED=NO"] +
+            stamped.map { $0.key + "=" + $0.value } + ["build"])
+    let app = build.appendingPathComponent("Build/Products/Release" + suffix + "/Three.app")
+    let plist = app.appendingPathComponent(suffix.isEmpty ? "Contents/Info.plist" : "Info.plist")
+    guard try fields(plist) == stamped else { throw NSError(domain: "Wrong app version", code: 1) }
+    return app
 }
 
 func waitFor(_ file: URL) throws {
