@@ -4,9 +4,9 @@ Three is a Swift 6 library for building 3D scenes with the [Three.js](https://th
 
 ## Try the gallery
 
-The first release will make the [Three website](https://attilathefun.github.io/three/) and [WebGPU gallery](https://attilathefun.github.io/three/app/) available on GitHub Pages. Use a browser with WebGPU enabled. The app downloads the Swift Wasm module and the scene assets on first launch.
+Visit the [Three website](https://attilathefun.github.io/three/) or [open Littlest Tokyo](https://attilathefun.github.io/three/app/) in a browser with WebGPU enabled. The app downloads the Swift Wasm module and the scene assets on first launch.
 
-[GitHub Releases](https://github.com/AttilaTheFun/three/releases) provides the native downloads. The gallery requires macOS 14, iOS 17 or iPadOS 17 or later. The IPA runs on devices listed in its development profile. For other devices, build the gallery in Xcode with your own development team.
+On Mac and iPhone, open Shireworks and choose **Applications → Three**. You can also download the native builds from [GitHub Releases](https://github.com/AttilaTheFun/three/releases). The minimum versions for the gallery are macOS 14, iOS 17 and iPadOS 17. The IPA runs on devices listed in its development profile. For other devices, build the gallery in Xcode with your own development team.
 
 The Apple gallery uses [Shireworks Kit](https://github.com/AttilaTheFun/shireworks_kit) to report its installed build, handle updates on Mac and support bug reports. When signed in through Shireworks, the app can automatically file crash reports as [public GitHub issues](https://github.com/AttilaTheFun/three/issues) on the next launch. The release job adds the shared settings and entitlements at signing. The Three libraries and the WebGPU gallery have no dependency on the kit.
 
@@ -23,6 +23,16 @@ Set `ISO_THREE_DEMO=cube` in the environment or browser query to switch scenes. 
 Set `ISO_THREE_DEMO=instances` to run [dynamic instancing](Fixtures/Instances/README.md) or `ISO_THREE_DEMO=lighting` for the orthographic transparency test.
 
 Set `ISO_THREE_DEMO=glb` to load an embedded 2 × 2 PNG on a quad. Use `let model = try await GLTFLoader().load(data)` on the main actor and render `model.scene`. The loader accepts GLB 2 files with a single embedded buffer, indexed triangles, float attributes, matrix or TRS transforms, and embedded PNG/JPEG color maps. For the Tokyo subset use `GLTFLoader(shading: .metallicRoughness)`, set a prefiltered environment and play one clip with `AnimationMixer`. The loader rejects required extensions and external resources. The caller supplies the bytes and can override image decoding.
+
+## Add Three to a Swift package
+
+For an Apple app, add the package to the dependencies in `Package.swift`.
+
+```swift
+.package(url: "https://github.com/AttilaTheFun/three.git", exact: "0.1.3")
+```
+
+Add `.product(name: "Three", package: "three")` to the target’s dependencies. If you use Isomer’s `MetalView`, also add `.product(name: "ThreeIsomer", package: "three")` for `RenderTarget(frame:)`.
 
 ## Draw a scene
 
@@ -64,7 +74,7 @@ Reuse a renderer on one device. Import `ThreeIsomer` to construct `try RenderTar
 | Instances | Indexed batches with per-instance color, transforms and picking |
 | Picking | Raycaster from normalized screen coordinates, optional recursive traversal |
 | Depth | Single sample, depth32Float, less-equal test, mirrored winding |
-| Hosts | Apple SwiftPM, Wasm through Bazel and Isomer 0.78.1 |
+| Hosts | Apple SwiftPM, Wasm through Bazel and Isomer 0.80.1 |
 
 Use `Texture.image(width:height:rgba:)` for a decoded top-left color image. This flips Y and treats the bytes as sRGB. Use `Texture(width:height:rgba:)` for raw data. Like Three.js DataTexture it leaves the rows in place and skips color conversion. Both default to bilinear filtering. Set `sampling` to control wrap, minification, magnification and mip filtering. Imported GLB textures use their glTF samplers.
 
@@ -105,4 +115,4 @@ The Three library supports macOS 13 and iOS 16 or later. The gallery is a separa
 
 ## License
 
-Three is licensed under [Apache 2.0](LICENSE). The [Three.js license](ThirdParty/Three.js-LICENSE) applies to material adapted from Three.js. The [stb_image notices](ThirdParty/stb_image.md) cover PNG and JPEG decoding. Example assets retain their own licenses.
+Three is licensed under [Apache 2.0](LICENSE). The [Three.js license](ThirdParty/Three.js-LICENSE) applies to material adapted from Three.js. The [stb_image notices](ThirdParty/stb_image.md) cover PNG and JPEG decoding. Example assets retain their own licenses. The Apple gallery bundles [Isomer’s notices](Examples/Gallery/Sources/Gallery/IsomerThirdPartyNotices.txt) from the [same Isomer release](https://github.com/AttilaTheFun/isomer/blob/v0.80.1/shared/notices/IsomerThirdPartyNotices.txt) as the web build.
