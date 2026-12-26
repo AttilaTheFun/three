@@ -6,7 +6,9 @@ Three is a Swift 6 library for building 3D scenes with the [Three.js](https://th
 
 The first release will make the [Three website](https://attilathefun.github.io/three/) and [WebGPU gallery](https://attilathefun.github.io/three/app/) available on GitHub Pages. Use a browser with WebGPU enabled. The app downloads the Swift Wasm module and the scene assets on first launch.
 
-[GitHub Releases](https://github.com/AttilaTheFun/three/releases) provides the native downloads. Choose the Mac disk image or the iPhone and iPad package. Re-sign the IPA with a provisioning profile that includes your device before installing it. You can also build the gallery in Xcode with your own development team.
+[GitHub Releases](https://github.com/AttilaTheFun/three/releases) provides the native downloads. The gallery requires macOS 14, iOS 17 or iPadOS 17 or later. The IPA runs on devices listed in its development profile. For other devices, build the gallery in Xcode with your own development team.
+
+The Apple gallery uses [Shireworks Kit](https://github.com/AttilaTheFun/shireworks_kit) to report its installed build, handle updates on Mac and support bug reports. When signed in through Shireworks, the app can automatically file crash reports as [public GitHub issues](https://github.com/AttilaTheFun/three/issues) on the next launch. The release job adds the shared settings and entitlements at signing. The Three libraries and the WebGPU gallery have no dependency on the kit.
 
 ## Run from source
 
@@ -99,7 +101,7 @@ xcodebuild -project Three.xcodeproj -scheme ThreeGallery -destination 'generic/p
 - `Three` exposes the scene API and renders into Metal targets.
 - `ThreeIsomer` adapts an Isomer view frame to a render target.
 
-The Apple package targets macOS 13 and iOS 16. The gallery is a separate package. The public API is under development.
+The Three library supports macOS 13 and iOS 16 or later. The gallery is a separate package. The public API is under development.
 
 ## License
 

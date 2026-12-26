@@ -1,6 +1,10 @@
 Three brings the Three.js scene model to Swift 6. This first release includes perspective and orthographic cameras, indexed meshes, basic and Lambert materials, environment lighting, instancing, picking and an embedded GLB loader.
 
-[Explore Littlest Tokyo](https://attilathefun.github.io/three/app/) in a WebGPU browser or download the gallery for iPhone, iPad or Mac. Drag to orbit, zoom in on the shops and pause as the tram passes. The gallery shares its Swift scene and Metal shaders across Apple Metal and Isomer's WebGPU backend. The Mac disk image contains the notarized app. The iOS package needs a provisioning profile that includes your device.
+[Explore Littlest Tokyo](https://attilathefun.github.io/three/app/) in a WebGPU browser or download the gallery for iPhone, iPad or Mac. Drag to orbit, zoom in on the shops and pause as the tram passes. The gallery shares its Swift scene and Metal shaders across Apple Metal and Isomer's WebGPU backend. The gallery requires macOS 14, iOS 17 or iPadOS 17 or later. The Mac disk image contains the notarized app. The IPA runs on devices in its development profile.
+
+The Apple gallery reports its installed build to Shireworks. Shake the device or choose Help → Report a Bug on Mac to file a report. With a shared GitHub sign-in, the gallery can automatically file crash reports as public issues on its next launch.
+
+The Three library continues to support macOS 13 and iOS 16 or later.
 
 See the [Swift example and capability table](https://github.com/AttilaTheFun/three#draw-a-scene) for supported features and limitations. This is an independent port of a subset of Three.js r188. Animation support covers one linear glTF clip with four skin weights per vertex.
 

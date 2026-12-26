@@ -10,9 +10,9 @@ for item in ["Package.swift", "Sources", "Tests", "Examples"] {
     try files.copyItem(at: source.appendingPathComponent(item), to: root.appendingPathComponent(item))
 }
 
-// Linux SwiftPM can remove its unused root lock. Use the gallery lock for
-// both the Apple builds and the Wasm dependency graph.
-try files.copyItem(at: source.appendingPathComponent("Examples/Gallery/Package.resolved"),
+// Linux SwiftPM can remove the root lock. Bazel retains a copy of it,
+// separate from the Apple gallery's additional dependencies.
+try files.copyItem(at: source.appendingPathComponent("Dependencies/Package.resolved"),
                    to: root.appendingPathComponent("Package.resolved"))
 
 func run(_ args: [String]) throws {
