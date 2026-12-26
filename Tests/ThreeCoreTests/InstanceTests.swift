@@ -66,3 +66,23 @@ import ThreeCore
     #expect(original.packets[0].instanceCount == 2)
     #expect(original.packets[0].instances?.last == [1, 1, 1, 1])
 }
+
+@Test @MainActor func aimInstanceAlongSurfaceNormal() {
+    let parent = Group(), object = Object3D()
+    parent.position = [3, 2, 1]
+    parent.rotation.y = .pi / 3
+    parent.add(object)
+    object.position = [0.5, 0, 1]
+    for target: Vector3 in [.zero, [1, -1, 0], [8, 8, 0]] {
+        object.lookAt(target)
+        object.updateMatrixWorld()
+        let toward = normalized(target - object.matrixWorld.w.xyz)
+        #expect(dot(toward, object.matrixWorld.z.xyz) > 0.99999)
+        #expect(abs(object.matrixWorld.determinant3 - 1) < 1e-5)
+    }
+    let light = DirectionalLight()
+    light.position = [0, 3, 0]
+    light.lookAt(.zero)
+    light.updateMatrixWorld()
+    #expect(light.matrixWorld.z.y > 0.99999)
+}
