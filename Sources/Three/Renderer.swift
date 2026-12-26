@@ -66,7 +66,7 @@ public final class Renderer {
             throw RenderError.commandFailed("Cannot allocate command buffer")
         }
         let snapshot = try SceneSnapshot(scene, camera: camera)
-        try draw(snapshot.prepared(), into: target, command: command, frame: frames[lease.slot])
+        try draw(snapshot.prepared(), lighting: snapshot.lighting, into: target, command: command, frame: frames[lease.slot])
         if let drawable = target.drawable { command.present(drawable) }
         lease.submit { retire in
             command.addCompletedHandler { _ in
@@ -82,15 +82,18 @@ public final class Renderer {
     public func encode(_ scene: Scene, camera: Camera, into target: RenderTarget,
                        commandBuffer: any MTLCommandBuffer) throws {
         let snapshot = try SceneSnapshot(scene, camera: camera)
-        try draw(snapshot.prepared(), into: target, command: commandBuffer, frame: Frame())
+        try draw(snapshot.prepared(), lighting: snapshot.lighting, into: target, command: commandBuffer, frame: Frame())
         commandBuffer.addCompletedHandler { _ in withExtendedLifetime(snapshot) {} }
     }
 
-    private func draw(_ packets: [DrawPacket], into target: RenderTarget,
+    private func draw(_ packets: [DrawPacket], lighting: Lighting, into target: RenderTarget,
                       command: any MTLCommandBuffer, frame: Frame) throws {
         guard target.device === device, command.device === device,
               let format = target.pass.colorAttachments[0].texture?.pixelFormat else {
             throw RenderError.invalidTarget("Renderer and target must share a device")
+        }
+        if lighting.directionalCount > 1 && packets.contains(where: \.lit) {
+            throw RenderError.unsupported("Multiple directional lights", device: device.name)
         }
         drawCount = 0
         uploadedBytes = 0
@@ -115,9 +118,16 @@ public final class Renderer {
             let options = SIMD4<Float>(item.texture?.flipY == true ? 1 : 0, cutoff,
                                        manualTransfer ? 1 : 0, blend ? 1 : 0)
             let clip = item.clip
-            var data = (clip.x, clip.y, clip.z, clip.w, item.color, options)
-            withUnsafeBytes(of: &data) { bytes in
-                memory.advanced(by: i * 256).copyMemory(from: bytes.baseAddress!, byteCount: 96)
+            let inverse = item.inverseWorld ?? Matrix4()
+            let sign: Float = item.side == .back ? -1 : 1
+            let data: [SIMD4<Float>] = [
+                clip.x, clip.y, clip.z, clip.w, item.color, options,
+                inverse.x * sign, inverse.y * sign, inverse.z * sign,
+                SIMD4(lighting.ambient, item.lit ? 1 : 0),
+                SIMD4(lighting.direction, 0), SIMD4(lighting.irradiance, 0),
+            ]
+            data.withUnsafeBytes { bytes in
+                memory.advanced(by: i * 256).copyMemory(from: bytes.baseAddress!, byteCount: bytes.count)
             }
             geometryKeys.insert(item.geometryKey)
             if buffers[item.geometryKey] == nil {

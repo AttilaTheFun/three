@@ -74,6 +74,8 @@ public struct DrawPacket: Sendable {
     public let texture: TextureSnapshot?
     public let clip: Matrix4
     public let mirrored: Bool
+    public let inverseWorld: Matrix4?
+    public let lit: Bool
     public let color: SIMD4<Float>
     public let side: Side
     public let alphaMode: AlphaMode
@@ -91,6 +93,8 @@ public struct DrawPacket: Sendable {
         let modelView = view * mesh.matrixWorld
         clip = projection * modelView
         mirrored = mesh.matrixWorld.determinant3 < 0
+        lit = material is MeshLambertMaterial
+        inverseWorld = lit ? mesh.matrixWorld.invertedAffine() : nil
         color = SIMD4(material.color, material.opacity)
         side = material.side
         alphaMode = material.alphaMode
@@ -119,6 +123,7 @@ public enum SceneError: Error, Equatable { case singularCamera, invalidProjectio
 /// resource versions until the frame holding this snapshot retires.
 public struct SceneSnapshot: Sendable {
     public let packets: [DrawPacket]
+    public let lighting: Lighting
 
     @MainActor public init(_ scene: Scene, camera: Camera) throws {
         scene.updateMatrixWorld()
@@ -129,8 +134,10 @@ public struct SceneSnapshot: Sendable {
             guard (0..<4).allSatisfy({ column[$0].isFinite }) else { throw SceneError.invalidProjection }
         }
         var items = [DrawPacket]()
+        var lights = Lighting()
         func visit(_ node: Object3D) {
             guard node.visible else { return }
+            if let light = node as? Light { lights.add(light) }
             if let mesh = node as? Mesh {
                 items.append(DrawPacket(mesh: mesh, view: view, projection: projection))
             }
@@ -138,6 +145,7 @@ public struct SceneSnapshot: Sendable {
         }
         visit(scene)
         packets = items
+        lighting = lights
     }
 
     public func prepared() -> [DrawPacket] {
