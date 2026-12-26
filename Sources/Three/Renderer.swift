@@ -32,18 +32,27 @@ public final class Renderer {
     private struct Buffers {
         let vertices: any MTLBuffer
         let indices: any MTLBuffer
+        let indexData: [UInt32]
+        // Only immutable vertex storage may be read from a different slot.
+        let immutableVersion: UInt64?
+    }
+
+    private struct Stream {
+        let version: UInt64
+        let vertices: any MTLBuffer
     }
 
     private final class Frame {
         var depth: (any MTLTexture)?
         var instances: [Int: any MTLBuffer] = [:]
+        var streams: [UInt64: Stream] = [:]
         var uniforms: (any MTLBuffer)?
     }
 
     private let frames = [Frame(), Frame(), Frame()]
     private var pipelines: [PipelineKey: any MTLRenderPipelineState] = [:]
     private var depthStates: [Bool: any MTLDepthStencilState] = [:]
-    private var buffers: [AssetKey: Buffers] = [:]
+    private var buffers: [UInt64: Buffers] = [:]
     private var textures: [AssetKey: any MTLTexture] = [:]
     public var pipelineCount: Int { pipelines.count }
     /// Called after retiring a submitted frame. A backend may omit GPU times.
@@ -170,7 +179,7 @@ public final class Renderer {
             throw RenderError.unsupported("Draw uniforms", device: device.name)
         }
 
-        var geometryKeys = Set<AssetKey>(), textureKeys = Set<AssetKey>()
+        var geometryIDs = Set<UInt64>(), textureKeys = Set<AssetKey>()
         let memory = uniforms.contents()
         for (i, item) in packets.enumerated() {
             let blend = item.alphaMode == .blend
@@ -210,10 +219,8 @@ public final class Renderer {
                 }
                 transientBytes += bytes
             }
-            geometryKeys.insert(item.geometryKey)
-            if buffers[item.geometryKey] == nil {
-                buffers[item.geometryKey] = try Buffers(vertices: buffer(item.geometry.packed),
-                                                        indices: buffer(item.geometry.indices))
+            if geometryIDs.insert(item.geometryKey.id).inserted {
+                try prepareGeometry(item, frame: frame)
             }
             for texture in [item.texture, item.occlusion, item.emissiveMap].compactMap({ $0 }) {
                 try prepareSampler(texture.sampling)
@@ -236,13 +243,14 @@ public final class Renderer {
             let key = PipelineKey(color: format, samples: target.samples, item: item, toneMapping: toneMapping)
             try preparePipeline(key, write: item.depthWrite)
         }
-        buffers = buffers.filter { geometryKeys.contains($0.key) }
+        buffers = buffers.filter { geometryIDs.contains($0.key) }
+        frame.streams = frame.streams.filter { geometryIDs.contains($0.key) }
         textures = textures.filter { textureKeys.contains($0.key) }
         let pass = try RenderPass(command, target: target)
         let encoder = pass.encoder
         for (i, item) in packets.enumerated() {
             let key = PipelineKey(color: format, samples: target.samples, item: item, toneMapping: toneMapping)
-            guard let pipeline = pipelines[key], let geometry = buffers[item.geometryKey] else {
+            guard let pipeline = pipelines[key], let geometry = buffers[item.geometryKey.id] else {
                 throw RenderError.commandFailed("Missing prepared resources")
             }
             encoder.setRenderPipelineState(pipeline)
@@ -273,6 +281,47 @@ public final class Renderer {
             drawCount += 1
         }
         pass.finish()
+    }
+
+    private func prepareGeometry(_ item: DrawPacket, frame: Frame) throws {
+        let key = item.geometryKey
+        let data = item.geometry
+        guard let previous = buffers[key.id] else {
+            buffers[key.id] = try Buffers(vertices: buffer(data.packed), indices: buffer(data.indices),
+                                          indexData: data.indices, immutableVersion: key.version)
+            return
+        }
+        guard previous.immutableVersion != key.version else { return }
+
+        // A change switches the geometry to per-slot vertex storage. Only the
+        // retired slot belongs to us. encode(_:...) supplies a fresh Frame
+        // because its caller can hold the command buffer for an arbitrary time.
+        let stream = frame.streams[key.id]
+        let bytes = data.packed.count * MemoryLayout<Float>.stride
+        let vertices: any MTLBuffer
+        if let stream, stream.vertices.length == bytes {
+            vertices = stream.vertices
+        } else {
+            guard let storage = device.makeBuffer(length: bytes, options: .storageModeShared) else {
+                throw RenderError.unsupported("Dynamic vertex storage", device: device.name)
+            }
+            vertices = storage
+            transientAllocations += 1
+        }
+        transientBytes += bytes
+        if stream?.version != key.version {
+            data.packed.withUnsafeBytes { source in
+                vertices.contents().copyMemory(from: source.baseAddress!, byteCount: bytes)
+            }
+            uploadedBytes += bytes
+            frame.streams[key.id] = Stream(version: key.version, vertices: vertices)
+        }
+
+        // Skin poses share immutable index arrays. Editing even one element
+        // creates a new index buffer without overwriting in-flight commands.
+        let indices = data.indices == previous.indexData ? previous.indices : try buffer(data.indices)
+        buffers[key.id] = Buffers(vertices: vertices, indices: indices,
+                                  indexData: data.indices, immutableVersion: nil)
     }
 
     private func buffer<T>(_ values: [T]) throws -> any MTLBuffer {
