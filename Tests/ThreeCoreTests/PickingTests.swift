@@ -54,8 +54,8 @@ import ThreeCore
     scene.add(AmbientLight(intensity: 0.25))
     scene.add(AmbientLight(intensity: 0.5))
     let light = try SceneSnapshot(scene, camera: PerspectiveCamera()).lighting
-    #expect(light.direction == [0, 0, 1])
-    #expect(light.irradiance == [2, 0, 0])
+    #expect(light.first.direction == [0, 0, 1])
+    #expect(light.first.irradiance == [2, 0, 0])
     #expect(light.ambient == [0.75, 0.75, 0.75])
     group.visible = false
     #expect(try SceneSnapshot(scene, camera: PerspectiveCamera()).lighting.directionalCount == 0)

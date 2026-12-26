@@ -13,6 +13,10 @@ extension Renderer {
         float4 ambient;
         float4 lightDirection;
         float4 lightColor;
+        float4 direction2;
+        float4 color2;
+        float4 direction3;
+        float4 color3;
     };
 
     struct Surface {
@@ -57,8 +61,11 @@ extension Renderer {
         float4 color = image.sample(linearSampler, input.uv) * draw.tint * input.color;
         if (color.a < draw.options.y) { discard_fragment(); }
         if (draw.ambient.w > 0.5) {
-            float cosine = max(dot(normalize(input.normal), draw.lightDirection.xyz), 0.0);
+            float3 unitNormal = normalize(input.normal);
+            float cosine = max(dot(unitNormal, draw.lightDirection.xyz), 0.0);
             float3 irradiance = draw.ambient.rgb + draw.lightColor.rgb * cosine;
+            irradiance += draw.color2.rgb * max(dot(unitNormal, draw.direction2.xyz), 0.0);
+            irradiance += draw.color3.rgb * max(dot(unitNormal, draw.direction3.xyz), 0.0);
             color = float4(color.rgb * irradiance * 0.318309886, color.a);
         }
         if (draw.options.z > 0.5) {

@@ -35,7 +35,12 @@ final class GalleryScene {
                 if let folder = environment["ISO_THREE_CAPTURE"] {
                     let queue = target.queue
                     Task {
-                        do { try await AppleCapture.cube(at: folder, queue: queue) }
+                        do {
+                            try await AppleCapture.cube(at: folder, queue: queue)
+                            if environment["ISO_THREE_BENCHMARK"] == "1" {
+                                try await AppleCapture.benchmark(at: folder, queue: queue)
+                            }
+                        }
                         catch { print("Three capture failed: \(error)") }
                     }
                 }

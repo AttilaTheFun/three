@@ -61,6 +61,23 @@ public final class Raycaster {
         return hits
     }
 
+    private func intersectsBounds(_ data: GeometryData, origin: Vector3, direction: Vector3) -> Bool {
+        var entry = max(near, 0), exit = far
+        for axis in 0..<3 {
+            let low = data.minimum[axis] - origin[axis]
+            let high = data.maximum[axis] - origin[axis]
+            if direction[axis] == 0 {
+                if low > 0 || high < 0 { return false }
+            } else {
+                let t0 = low / direction[axis], t1 = high / direction[axis]
+                entry = max(entry, min(t0, t1))
+                exit = min(exit, max(t0, t1))
+                if entry > exit { return false }
+            }
+        }
+        return true
+    }
+
     private func intersect(_ mesh: Mesh, world: Matrix4, instance: Int?, hits: inout [Intersection]) {
         guard let inverse = world.invertedAffine() else { return }
         let origin = (inverse * SIMD4(ray.origin, 1)).xyz
@@ -68,6 +85,7 @@ public final class Raycaster {
         // parameter then measures world distance even with nonuniform scales.
         let direction = (inverse * SIMD4(ray.direction, 0)).xyz
         let data = mesh.geometry.data
+        guard intersectsBounds(data, origin: origin, direction: direction) else { return }
         for start in stride(from: 0, to: data.indices.count, by: 3) {
             let i = Int(data.indices[start]), j = Int(data.indices[start + 1]), k = Int(data.indices[start + 2])
             let a = data.position(at: i)

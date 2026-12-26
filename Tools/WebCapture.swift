@@ -88,10 +88,16 @@ func capture(url: String, output: String, reference: String? = nil, center: [UIn
         "params": ["width": 512, "height": 512, "deviceScaleFactor": 1, "mobile": false] as [String: Any],
     ])
     _ = try request(root + "/url", ["url": url])
-    for _ in 0..<30 {
+    let benchmark = url.contains("ISO_THREE_COUNT=")
+    var benchmarkFinished = false
+    for _ in 0..<(benchmark ? 120 : 30) {
         Thread.sleep(forTimeInterval: 1)
         if let entries = try request(root + "/log", ["type": "browser"]) as? [[String: Any]] {
-            for entry in entries { print(entry["message"] ?? "") }
+            for entry in entries {
+                let message = entry["message"] as? String ?? ""
+                print(message)
+                if message.contains("cpuP95Ms=") { benchmarkFinished = true }
+            }
         }
         guard let image = try request(root + "/screenshot") as? String,
               let data = Data(base64Encoded: image) else { throw CaptureError.invalidResponse("screenshot") }
@@ -104,7 +110,10 @@ func capture(url: String, output: String, reference: String? = nil, center: [UIn
         }
         let clear = pixel(0, 0), near = pixel(256, 256), far = pixel(341, 256)
         print("Clear \(clear), near \(near), far \(far)")
-        if url.hasSuffix("=lighting") {
+        if url.contains("=instances") {
+            if benchmarkFinished { return }
+            if !benchmark && near == [0, 61, 61] && far == [0, 241, 241] { return }
+        } else if url.hasSuffix("=lighting") {
             if pixel(256, 64) == [0, 255, 0] {
                 print("Left \(pixel(128, 256)), right \(pixel(384, 256))")
                 guard near == [128, 63, 64],
@@ -140,6 +149,15 @@ func checkGallery() throws {
     for _ in 0..<50 {
         if !server.isRunning { throw CaptureError.process("Gallery server") }
         if (try? run("/usr/bin/curl", ["-fsI", url])) != nil {
+            if ProcessInfo.processInfo.environment["THREE_BENCHMARK"] != nil {
+                for count in [1000, 10000] {
+                    try capture(url: url + "?ISO_THREE_DEMO=instances&ISO_THREE_COUNT=\(count)",
+                                output: CommandLine.arguments[3] + ".\(count).png")
+                }
+                return
+            }
+            try capture(url: url + "?ISO_THREE_DEMO=instances&ISO_THREE_TIME=0",
+                        output: CommandLine.arguments[3] + ".instances.png")
             try capture(url: url + "?ISO_THREE_DEMO=probe", output: CommandLine.arguments[3])
             try capture(url: url + "?ISO_THREE_DEMO=lighting", output: CommandLine.arguments[3] + ".lighting.png")
             let metadata = try Data(contentsOf: URL(fileURLWithPath: "Fixtures/Cube/scene.json"))

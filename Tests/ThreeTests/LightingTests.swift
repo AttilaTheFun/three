@@ -16,9 +16,11 @@ import Three
     let base = Mesh(geometry: box, material: MeshLambertMaterial(color: [0, 1, 0]))
     base.scale = [2, 2, 1]
     group.add(base)
-    let sun = DirectionalLight(intensity: .pi * 0.75)
-    sun.position = [0, 0, 1]
-    scene.add(sun)
+    for _ in 0..<3 {
+        let sun = DirectionalLight(intensity: .pi * 0.25)
+        sun.position = [0, 0, 1]
+        scene.add(sun)
+    }
     scene.add(AmbientLight(intensity: .pi * 0.25))
     for z in [3, 1] {
         let material = MeshBasicMaterial(color: z == 3 ? [1, 0, 0] : [0, 0, 1])
@@ -52,7 +54,7 @@ import Three
     #expect(center == [128, 63, 64, 255])
     scene.add(DirectionalLight())
     let second = try #require(queue.makeCommandBuffer())
-    #expect(throws: RenderError.unsupported("Multiple directional lights", device: device.name)) {
+    #expect(throws: RenderError.unsupported("More than three directional lights", device: device.name)) {
         try renderer.encode(scene, camera: camera, into: target, commandBuffer: second)
     }
 }
