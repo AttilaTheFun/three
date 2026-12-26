@@ -1,0 +1,52 @@
+module(name = "three_release")
+
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "rules_swift", version = "4.4.0.isomer.5")
+bazel_dep(name = "rules_swift_package_manager", version = "1.26.0")
+
+swift = use_extension("@rules_swift//swift:extensions.bzl", "swift")
+swift.toolchain(name = "swift_toolchain", swift_version = "6.4.2")
+use_repo(swift, "swift_toolchain")
+register_toolchains(
+    "@swift_toolchain//:swift_toolchain_exec_ubuntu24.04",
+    "@swift_toolchain//:swift_toolchain_exec_ubuntu24.04-aarch64",
+)
+
+swift_deps = use_extension("@rules_swift_package_manager//:extensions.bzl", "swift_deps")
+swift_deps.from_package(
+    resolved = "//:Package.resolved",
+    swift = "//:Package.swift",
+)
+use_repo(swift_deps, "swift_package", "swiftpkg_build_tools")
+
+signing_tool_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+signing_tool_archive(
+    name = "rcodesign_linux_aarch64",
+    build_file_content = 'exports_files(["rcodesign"])',
+    sha256 = "4af92c87ddf52f5f2d1258a3b4e56c7dcb8f1b2468df744976c5f139e031961f",
+    strip_prefix = "apple-codesign-0.29.0-aarch64-unknown-linux-musl",
+    url = "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-aarch64-unknown-linux-musl.tar.gz",
+)
+
+signing_tool_archive(
+    name = "rcodesign_linux_x86_64",
+    build_file_content = 'exports_files(["rcodesign"])',
+    sha256 = "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002",
+    strip_prefix = "apple-codesign-0.29.0-x86_64-unknown-linux-musl",
+    url = "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz",
+)
+
+signing_tool_archive(
+    name = "dmg_linux_aarch64",
+    build_file_content = 'exports_files(["bin/dmg"])',
+    sha256 = "e902f3beb581aee24796084d2e2284241e35540a95230e01f5c1899ee61c4d52",
+    url = "https://github.com/apple-cross-toolchain/rules_applecross/releases/download/ported-tools-0.0.92/dmg-linux-aarch64.tar.zst",
+)
+
+signing_tool_archive(
+    name = "dmg_linux_x86_64",
+    build_file_content = 'exports_files(["bin/dmg"])',
+    sha256 = "67ee77b978b2b7b0875c9201bb9b09e5a5f716a49450bc53c804a7e2db4866b9",
+    url = "https://github.com/apple-cross-toolchain/rules_applecross/releases/download/ported-tools-0.0.92/dmg-linux-x86_64.tar.zst",
+)

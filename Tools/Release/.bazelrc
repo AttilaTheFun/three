@@ -1,0 +1,7 @@
+common --registry=https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main
+common --registry=https://bcr.bazel.build
+common --lockfile_mode=off
+build --enable_platform_specific_config
+build:linux --repo_env=CC=clang
+build:linux --repo_env=CXX=clang++
+try-import %workspace%/.bazelrc.user

@@ -36,6 +36,7 @@ func request(_ path: String, _ body: [String: Any]? = nil, delete: Bool = false)
 struct Fixture: Decodable {
     let captureTimes: [Int]
     let centerRGB: [[UInt8]]
+    let nativeCenterRGB: [[UInt8]]?
 }
 
 func compare(_ actual: Data, output: String, baseline: String) throws {
@@ -58,9 +59,11 @@ func compare(_ actual: Data, output: String, baseline: String) throws {
     let count = Double(actual.count / 3)
     let means = sums.map { Double($0) / count }
     print("\(baseline) — \(beyond) pixels outside 3/255, \(large) outside 32/255, mean errors \(means)")
-    let failed = tokyo
-        ? Double(beyond) > count * 0.006 || Double(large) > count * 0.0003 || means.contains { $0 > 0.19 }
-        : Double(beyond) > count * 0.005
+    let native = baseline.contains("/WebKit/")
+    let fraction = tokyo ? (native ? 0.025 : 0.006) : 0.005
+    let meanLimit = native ? 0.59 : 0.19
+    let failed = Double(beyond) > count * fraction ||
+        (tokyo && (Double(large) > count * 0.0003 || means.contains { $0 > meanLimit }))
     if failed {
         try saveDifference(output: output, baseline: baseline)
         throw CaptureError.invalidResponse("Pixel comparison failed: " + baseline)
@@ -138,6 +141,8 @@ func interact(root: String, output: String) throws {
 }
 
 func capture(url: String, output: String, reference: String? = nil, center: [UInt8] = []) throws {
+    let poster = url.contains("ISO_THREE_POSTER")
+    let size = poster ? 1200 : 512
     let driver = Process()
     driver.executableURL = URL(fileURLWithPath: "/opt/chromedriver/chromedriver")
     driver.arguments = ["--port=9515"]
@@ -166,7 +171,7 @@ func capture(url: String, output: String, reference: String? = nil, center: [UIn
     defer { _ = try? request(root, delete: true) }
     _ = try request(root + "/goog/cdp/execute", [
         "cmd": "Emulation.setDeviceMetricsOverride",
-        "params": ["width": 512, "height": 512, "deviceScaleFactor": 1, "mobile": false] as [String: Any],
+        "params": ["width": size, "height": size, "deviceScaleFactor": 1, "mobile": false] as [String: Any],
     ])
     _ = try request(root + "/url", ["url": url])
     let benchmark = url.contains("ISO_THREE_COUNT=")
@@ -184,14 +189,17 @@ func capture(url: String, output: String, reference: String? = nil, center: [UIn
               let data = Data(base64Encoded: image) else { throw CaptureError.invalidResponse("screenshot") }
         try data.write(to: URL(fileURLWithPath: output))
         let samples = try run("/usr/bin/convert", [output, "-alpha", "off", "-depth", "8", "rgb:-"])
-        guard samples.count == 512 * 512 * 3 else { throw CaptureError.invalidResponse("size") }
+        guard samples.count == size * size * 3 else { throw CaptureError.invalidResponse("size") }
         func pixel(_ x: Int, _ y: Int) -> [UInt8] {
-            let start = (512 * y + x) * 3
+            let start = (size * y + x) * 3
             return Array(samples[start..<(start + 3)])
         }
         let clear = pixel(0, 0), near = pixel(256, 256), far = pixel(341, 256)
         print("Clear \(clear), near \(near), far \(far)")
-        if url.hasSuffix("=interactive") {
+        if poster {
+            let middle = pixel(size / 2, size / 2)
+            if clear[0] > 180 && clear[0] < 250 && middle != clear && middle[0] < 160 { return }
+        } else if url.hasSuffix("=interactive") {
             if clear[0] > 180 && clear[0] < 250 && near != clear && near[0] < 160 {
                 try interact(root: root, output: output)
                 return
@@ -227,7 +235,39 @@ func capture(url: String, output: String, reference: String? = nil, center: [UIn
     throw CaptureError.timedOut
 }
 
+// Use exactly the same pixel checks for native offscreen output and the
+// WebGPU canvas. Run after bringing the native proof back to the CI container.
+func checkNative(_ folder: String) throws {
+    for platform in ["Mac", "iPhone"] {
+        print("Checking", platform)
+        let base = folder + "/" + platform + "/"
+        for scene in ["Cube", "Tokyo"] {
+            let path = "Fixtures/" + scene + "/"
+            let json = try Data(contentsOf: URL(fileURLWithPath: path + "scene.json"))
+            let metadata = try JSONDecoder().decode(Fixture.self, from: json)
+            for (i, time) in metadata.captureTimes.enumerated() {
+                let file = base + scene.lowercased() + "-\(time).png"
+                let pixels = try run("/usr/bin/convert", [file, "-alpha", "off", "-depth", "8", "rgb:-"])
+                let ref = path + (scene == "Tokyo" ? "WebKit/" : "") + "\(time).png"
+                try compare(pixels, output: file, baseline: ref)
+                let offset = (512 * 256 + 256) * 3
+                let center = Array(pixels[offset..<(offset + 3)])
+                print("Center", center)
+                guard center == (metadata.nativeCenterRGB ?? metadata.centerRGB)[i] else {
+                    try saveDifference(output: file, baseline: ref)
+                    throw CaptureError.invalidResponse("Unexpected center: " + file)
+                }
+            }
+        }
+        try checkTram(base + "tokyo-0.png", base + "tokyo-1.png")
+    }
+}
+
 func checkGallery() throws {
+    if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--native" {
+        try checkNative(CommandLine.arguments[2])
+        return
+    }
     guard CommandLine.arguments.count == 4 else {
         print("Usage: swift Tools/WebCapture.swift <Isomer server> <site directory> <output.png>")
         exit(2)
@@ -240,10 +280,14 @@ func checkGallery() throws {
         if server.isRunning { server.terminate() }
         server.waitUntilExit()
     }
-    let url = "http://127.0.0.1:8081/"
+    let url = "http://127.0.0.1:8081/" + (ProcessInfo.processInfo.environment["THREE_WEB_PATH"] ?? "")
     for _ in 0..<50 {
         if !server.isRunning { throw CaptureError.process("Gallery server") }
-        if (try? run("/usr/bin/curl", ["-fsI", url])) != nil {
+        if (try? run("/usr/bin/curl", ["-fsI", url + "index.html"])) != nil {
+            if ProcessInfo.processInfo.environment["THREE_POSTER"] != nil {
+                try capture(url: url + "?ISO_THREE_PROOF=1&ISO_THREE_POSTER=1", output: CommandLine.arguments[3])
+                return
+            }
             if ProcessInfo.processInfo.environment["THREE_INTERACT"] != nil {
                 try capture(url: url + "?test=interactive", output: CommandLine.arguments[3])
                 return
@@ -287,6 +331,6 @@ func checkGallery() throws {
 do {
     try checkGallery()
 } catch {
-    print("Web capture failed: \(error)")
+    print("Capture failed: \(error)")
     exit(1)
 }

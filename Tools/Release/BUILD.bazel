@@ -1,0 +1,26 @@
+# Build with no keys present. CI invokes the binaries directly.
+exports_files(["Package.swift", "Package.resolved"])
+
+alias(name = "release", actual = "@swiftpkg_build_tools//:release")
+alias(name = "sign", actual = "@swiftpkg_build_tools//:sign")
+alias(name = "tests_proof", actual = "@swiftpkg_build_tools//:tests-proof")
+alias(name = "proof_diff", actual = "@swiftpkg_build_tools//:proof-diff")
+alias(name = "mac_vm", actual = "@swiftpkg_build_tools//:mac-vm")
+
+# What `sign apple` runs (MODULE.bazel's signing tools): rcodesign, and rules_applecross's dmg for the app's
+# disk image.
+alias(
+    name = "rcodesign",
+    actual = select({
+        "@platforms//cpu:aarch64": "@rcodesign_linux_aarch64//:rcodesign",
+        "@platforms//cpu:x86_64": "@rcodesign_linux_x86_64//:rcodesign",
+    }),
+)
+
+alias(
+    name = "dmg",
+    actual = select({
+        "@platforms//cpu:aarch64": "@dmg_linux_aarch64//:bin/dmg",
+        "@platforms//cpu:x86_64": "@dmg_linux_x86_64//:bin/dmg",
+    }),
+)

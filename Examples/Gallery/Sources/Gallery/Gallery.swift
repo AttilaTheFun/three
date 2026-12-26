@@ -13,6 +13,7 @@ final class GalleryScene {
     private var lighting: LightingDemo?
     private(set) var model: ModelDemo?
     private var loading = false
+    private var proofStarted = false
     private var loadError: (any Error)?
     private var cube: CubeDemo?
     private var device: (any MTLDevice)?
@@ -21,6 +22,7 @@ final class GalleryScene {
 
     var demo: String { environment["ISO_THREE_DEMO"] ?? "tokyo" }
     var interactive: Bool { demo == "tokyo" && environment["ISO_THREE_TIME"] == nil }
+    var showsControls: Bool { environment["ISO_THREE_POSTER"] != "1" }
     var showModel: Bool {
         demo == "tokyo" || demo == "glb"
     }
@@ -77,6 +79,7 @@ final class GalleryScene {
 
     func draw(_ frame: MetalViewFrame) throws {
         if let loadError { throw loadError }
+        if proofStarted { return }
         let target = try RenderTarget(frame: frame)
         let diagnostic = environment["ISO_THREE_DEMO"] == "probe"
         if device !== frame.device {
@@ -105,22 +108,35 @@ final class GalleryScene {
                 cube = try CubeDemo(texture: CubeDemo.crate())
             }
             #if canImport(ImageIO) && canImport(Darwin)
-            if let folder = environment["ISO_THREE_CAPTURE"] {
+            if let folder = environment["ISO_THREE_CAPTURE"], let renderer {
                 let queue = target.queue
-                Task {
-                    do {
-                        try await AppleCapture.capture(at: folder, queue: queue, tokyo: demo == "tokyo")
-                        if environment["ISO_THREE_BENCHMARK"] == "1" {
-                            try await AppleCapture.benchmark(at: folder, queue: queue)
+                renderer.onFrameComplete = { [weak self, weak renderer] result in
+                    guard let self, renderer?.onFrameComplete != nil else { return }
+                    renderer?.onFrameComplete = nil
+                    let proof = self.environment["ISO_THREE_PROOF"] == "1"
+                    if proof { self.proofStarted = true }
+                    Task {
+                        do {
+                            _ = try result.get()
+                            if let launch = self.environment["ISO_THREE_LAUNCH"].flatMap(Double.init) {
+                                try AppleCapture.firstFrame(at: folder, launch: launch)
+                            }
+                            try await AppleCapture.capture(at: folder, queue: queue, tokyo: self.demo == "tokyo")
+                            if proof && self.demo == "tokyo" {
+                                try await AppleCapture.capture(at: folder, queue: queue, tokyo: false)
+                            }
+                            if self.environment["ISO_THREE_BENCHMARK"] == "1" {
+                                try await AppleCapture.benchmark(at: folder, queue: queue)
+                            }
                         }
+                        catch { print("Three capture failed: \(error)") }
                     }
-                    catch { print("Three capture failed: \(error)") }
                 }
             }
             #endif
             device = frame.device
         }
-        let time = environment["ISO_THREE_TIME"].flatMap(Double.init)
+        let time = environment["ISO_THREE_PROOF"] == "1" ? 0 : environment["ISO_THREE_TIME"].flatMap(Double.init)
             ?? (ProcessInfo.processInfo.systemUptime - start)
         if let probe {
             #if os(WASI)
@@ -234,7 +250,7 @@ struct Gallery: App {
                         .simultaneousGesture(MagnificationGesture()
                             .onChanged { scene.model?.magnify(Float($0), ended: false) }
                             .onEnded { scene.model?.magnify(Float($0), ended: true) })
-                    controls
+                    if scene.showsControls { controls }
                 } else {
                     surface
                 }

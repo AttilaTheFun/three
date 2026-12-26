@@ -7,7 +7,9 @@ public struct GLTF {
     public let animations: [AnimationClip]
     let skins: [Skin]
 
-    func updateSkins() throws {
+    /// Rebuild deformed vertices after manually posing joints. AnimationMixer
+    /// already does this when it samples a clip.
+    public func updateSkins() throws {
         guard !skins.isEmpty else { return }
         scene.updateMatrixWorld()
         for skin in skins { try skin.update() }
