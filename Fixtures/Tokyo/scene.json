@@ -1,0 +1,38 @@
+{
+  "example": "examples/webgl_animation_keyframes.html",
+  "upstreamCommit": "ef8cc6431ec0caea30aa9326dcf5d55d83f77391",
+  "source": "Examples/Gallery/Sources/Gallery/ModelDemo.swift",
+  "assets": [{
+    "name": "Littlest Tokyo",
+    "author": "Glen Fox (glenatron)",
+    "source": "https://sketchfab.com/models/94b24a60dc1b48248de50bf087c0f042",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "upstream": "examples/models/gltf/LittlestTokyo.glb",
+    "sha256": "8375c2aa6808e28ad1cb9c0d43e1513f57ffd7865244bf66bbbd5bb0e907e06d",
+    "modifications": "Decoded the Draco-compressed geometry with @gltf-transform/cli 4.5.1 copy. The original skin, animation, materials and textures are retained.",
+    "preparedSHA256": "d4cbb6f590cc434df20fcf9f2464097ec172d6d6d104153f0a715fa240ef5781"
+  }, {
+    "name": "Daylight.png and Sky.png",
+    "source": "Compatibility/Reference/sky.html",
+    "license": "MIT",
+    "author": "Three.js authors and Three contributors",
+    "environmentSHA256": "b70772d1a4021c8043e3767cd85cf344d6820dfe16192ebe4d5fda7d8b874992",
+    "backgroundSHA256": "d36bdfed882f3a269ec515b5f6e79fdfbaf00205249b349fb789697d76bd7e64"
+  }],
+  "viewport": [512, 512],
+  "scale": 1,
+  "sampleCount": 1,
+  "toneMapping": "ACES filmic",
+  "camera": {"position": [5, 2, 8], "target": [0, 0.7, 0], "verticalFov": 40, "near": 1, "far": 100},
+  "model": {"position": [1, 1, 0], "scale": 0.01, "clip": "Take 001"},
+  "seed": 0,
+  "captureTimes": [0, 1],
+  "centerRGB": [[54, 61, 75], [54, 61, 75]],
+  "referenceCenterRGB": [[53, 61, 75], [53, 61, 75]],
+  "expectedDifferences": [
+    "Single-sample rendering and fixed absolute time",
+    "A static 1024-pixel sky per face replaces per-fragment cloud integration",
+    "Atlas seam filtering, rasterization and texture rounding differ slightly across GPUs",
+    "Input controls and credit hidden only in reference capture mode"
+  ]
+}

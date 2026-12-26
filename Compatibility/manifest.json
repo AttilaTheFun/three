@@ -101,14 +101,14 @@
     "upstream": "src/textures/Texture.js",
     "swift": "Texture",
     "status": "partial",
-    "differences": ["Texture.image decodes top-left RGBA8 as sRGB and flips Y by default", "Three.js Texture defaults to no color space", "Linear filtering without mipmaps"],
+    "differences": ["Texture.image decodes top-left RGBA8 as sRGB and flips Y by default", "Three.js Texture defaults to no color space", "Bilinear by default, optional mip filtering and wrap modes"],
     "tests": ["textureDefaults", "sharedAssetSnapshots", "texturedMeshAndCache"]
   },
   {
     "upstream": "src/textures/DataTexture.js",
     "swift": "Texture(width:height:rgba:colorSpace:flipY:)",
     "status": "partial",
-    "differences": ["Linear RGBA8 without Y flip by default", "Linear filtering without mipmaps"],
+    "differences": ["Linear RGBA8 without Y flip by default", "Bilinear by default, optional mip filtering and wrap modes"],
     "tests": ["textureDefaults"]
   },
   {
@@ -143,8 +143,43 @@
     "upstream": "examples/jsm/loaders/GLTFLoader.js",
     "swift": "GLTFLoader",
     "status": "partial",
-    "differences": ["Host provides Data", "GLB 2 with embedded buffers and PNG or JPEG", "Indexed triangles with float attributes", "Base color, alpha and sidedness only", "No URI fetch, required extensions, sparse accessors, morph targets or skins"],
-    "tests": ["embeddedGLB", "glbMatrixAndReuse", "glbErrors", "WebCapture/glb"]
+    "differences": ["Host provides Data", "GLB 2 with embedded buffers and PNG or JPEG", "Indexed triangles with float attributes", "Base color by default, opt into scalar metallic-roughness", "No URI fetch, required extensions, sparse accessors or morph targets"],
+    "tests": ["embeddedGLB", "glbMatrixAndReuse", "glbErrors", "WebCapture/glb", "tokyoKeyframes", "materialSampling"]
+  },
+  {
+    "upstream": "src/animation/AnimationMixer.js",
+    "swift": "AnimationMixer",
+    "status": "partial",
+    "differences": ["One AnimationClip at a time", "LINEAR translation, rotation and scale only"],
+    "tests": ["tokyoKeyframes", "WebCapture/tokyo"]
+  },
+  {
+    "upstream": "src/objects/SkinnedMesh.js",
+    "swift": "GLTF.updateSkins",
+    "status": "partial",
+    "differences": ["Four weights per vertex", "Deformation on CPU"],
+    "tests": ["tokyoKeyframes"]
+  },
+  {
+    "upstream": "src/materials/MeshStandardMaterial.js",
+    "swift": "MeshStandardMaterial",
+    "status": "partial",
+    "differences": ["Environment only", "Scalar metalness and roughness", "Base color and emissive UV0, occlusion UV0 or UV1"],
+    "tests": ["materialSampling", "WebCapture/tokyo"]
+  },
+  {
+    "upstream": "examples/jsm/objects/Sky.js",
+    "swift": "SkyMaterial",
+    "status": "partial",
+    "differences": ["Static cube atlas prepared from Sky"],
+    "tests": ["WebCapture/tokyo"]
+  },
+  {
+    "upstream": "src/renderers/shaders/ShaderChunk/tonemapping_pars_fragment.glsl.js",
+    "swift": "ToneMapping",
+    "status": "partial",
+    "differences": ["None or ACES filmic, fixed exposure"],
+    "tests": ["WebCapture/tokyo"]
   },
   {
     "upstream": "src/renderers/WebGLRenderer.js",

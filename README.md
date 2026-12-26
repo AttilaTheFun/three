@@ -4,15 +4,17 @@ Three is a Swift 6 library for building 3D scenes with the [Three.js](https://th
 
 ## Run the gallery
 
+The gallery opens on [Littlest Tokyo](Examples/Gallery/Sources/Gallery/ModelDemo.swift), a Swift port of the Three.js keyframe animation example. Drag to orbit, pinch to zoom, or pause to inspect the tram. The [model by Glen Fox](ThirdParty/LittlestTokyo.md) is licensed under CC BY 4.0.
+
 On a Mac with Xcode, open [Three.xcodeproj](Examples/Gallery/Three.xcodeproj) and run the ThreeGallery scheme on macOS or an iOS simulator. To run the Mac app from the command line, use `swift run --package-path Examples/Gallery Gallery`.
 
-On Linux with clang and Bazelisk, run `bazel run //Examples/Gallery:web`. Open the printed URL in a WebGPU browser. To freeze the rotation, append `&ISO_THREE_TIME=1` to the URL or set the environment variable in the Xcode scheme.
+On Linux with clang and Bazelisk, run `bazel run //Examples/Gallery:web`. Open the printed URL in a WebGPU browser. To capture the scene at one second, append `?ISO_THREE_TIME=1` to the URL or set the environment variable in the Xcode scheme.
 
-The [cube example](Examples/Gallery/Sources/Gallery/CubeDemo.swift) uses the same scene, shaders and draws in both builds. The host supplies a monotonic clock and the frame's attachments. The colored corner marks make texture orientation visible.
+Set `ISO_THREE_DEMO=cube` in the environment or browser query to switch scenes. The [cube example](Examples/Gallery/Sources/Gallery/CubeDemo.swift) uses the same scene, shaders and draws in both builds. The host supplies a monotonic clock and the frame's attachments. The colored corner marks make texture orientation visible.
 
 Set `ISO_THREE_DEMO=instances` to run [dynamic instancing](Fixtures/Instances/README.md) or `ISO_THREE_DEMO=lighting` for the orthographic transparency test.
 
-Set `ISO_THREE_DEMO=glb` to load an embedded 2 × 2 PNG on a quad. Use `let model = try await GLTFLoader().load(data)` on the main actor and render `model.scene`. The loader accepts GLB 2 files with a single embedded buffer, indexed triangles, float attributes, matrix or TRS transforms, and embedded PNG/JPEG color maps. It rejects required extensions and external resources. The caller supplies the bytes and can override image decoding.
+Set `ISO_THREE_DEMO=glb` to load an embedded 2 × 2 PNG on a quad. Use `let model = try await GLTFLoader().load(data)` on the main actor and render `model.scene`. The loader accepts GLB 2 files with a single embedded buffer, indexed triangles, float attributes, matrix or TRS transforms, and embedded PNG/JPEG color maps. For the Tokyo subset use `GLTFLoader(shading: .metallicRoughness)`, set a prefiltered environment and play one clip with `AnimationMixer`. The loader rejects required extensions and external resources. The caller supplies the bytes and can override image decoding.
 
 ## Draw a scene
 
@@ -48,13 +50,15 @@ Reuse a renderer on one device. Import `ThreeIsomer` to construct `try RenderTar
 | Cameras | Perspective with vertical FOV in degrees, orthographic, automatic projection updates |
 | Geometry | Indexed triangles, box or typed vertices, explicit 40-byte GPU layout |
 | Materials | Textured basic and Lambert diffuse, alpha masking, object-level back-to-front blending |
-| Lighting | Ambient and up to three directional lights, linear RGB |
+| Lighting | Lambert shading with ambient and up to three directional lights, linear RGB |
+| Standard materials | Prefiltered environment, scalar roughness and metalness, emissive and occlusion maps, optional ACES filmic tone mapping. No direct lights or normal maps for this material |
+| Animation | One glTF clip at a time, linear translation and scale, spherical quaternion interpolation, CPU skinning with four weights per vertex |
 | Instances | Indexed batches with per-instance color, transforms and picking |
 | Picking | Raycaster from normalized screen coordinates, optional recursive traversal |
 | Depth | Single sample, depth32Float, less-equal test, mirrored winding |
 | Hosts | Apple SwiftPM, Wasm through Bazel and Isomer 0.78.1 |
 
-Use `Texture.image(width:height:rgba:)` for a decoded top-left color image. This flips Y and treats the bytes as sRGB. Use `Texture(width:height:rgba:)` for raw data. Like Three.js DataTexture it leaves the rows in place and skips color conversion. Both paths use bilinear filtering.
+Use `Texture.image(width:height:rgba:)` for a decoded top-left color image. This flips Y and treats the bytes as sRGB. Use `Texture(width:height:rgba:)` for raw data. Like Three.js DataTexture it leaves the rows in place and skips color conversion. Both default to bilinear filtering. Set `sampling` to control wrap, minification, magnification and mip filtering. Imported GLB textures use their glTF samplers.
 
 Intersecting transparent objects can sort incorrectly because the renderer sorts by each object's center. See the [compatibility manifest](Compatibility/manifest.json) for differences from Three.js r188.
 
@@ -62,7 +66,8 @@ Intersecting transparent objects can sort incorrectly because the renderer sorts
 
 - Run `swift test` on Linux for the portable tests or on macOS with Metal for both CPU and GPU checks.
 - Run `bazel run //:ShaderChecks` on Linux to translate both sets of MSL entry points.
-- Run `bazel build //Examples/Gallery:web` and then `swift Tools/WebCapture.swift bazel-bin/Examples/Gallery/web bazel-bin/Examples/Gallery/web_site /tmp/probe.png` in Nimbus CI. This checks the probe, tests overlapping transparency and lighting, and compares the cube at 0 and 1 second with the [WebGL fixtures](Compatibility/Reference/README.md).
+- Run `bazel build //Examples/Gallery:web` and then `swift Tools/WebCapture.swift bazel-bin/Examples/Gallery/web bazel-bin/Examples/Gallery/web_site /tmp/probe.png` in Nimbus CI. This checks the probe, lighting, transparency, picking, instancing, GLB, playback, orbit and resize. It compares the cube and Tokyo at 0 and 1 second with the [WebGL fixtures](Compatibility/Reference/README.md).
+- For native fixed-time images, set `ISO_THREE_CAPTURE` to an absolute directory on macOS or `Documents` on the iOS simulator. Use `ISO_THREE_BENCHMARK=1` with the macOS capture to measure instancing.
 
 ## Rendering probe
 

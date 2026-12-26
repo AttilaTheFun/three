@@ -35,7 +35,29 @@ struct GLTFDocument: Decodable {
         let bufferView: Int?
         let mimeType, uri: String?
     }
-    struct Texture: Decodable { let source: Int }
+    struct Texture: Decodable { let source: Int; let sampler: Int? }
+    struct Sampler: Decodable {
+        let minFilter, magFilter, wrapS, wrapT: Int?
+        func sampling() throws -> TextureSampling {
+            func wrap(_ code: Int?) throws -> TextureSampling.Wrap {
+                switch code ?? 10497 {
+                case 10497: return .repeatUV
+                case 33071: return .clampToEdge
+                case 33648: return .mirroredRepeat
+                default: throw GLTFError.malformed("Texture wrap")
+                }
+            }
+            let min = minFilter ?? 9987, mag = magFilter ?? 9729
+            guard [9728, 9729, 9984, 9985, 9986, 9987].contains(min), mag == 9728 || mag == 9729 else {
+                throw GLTFError.malformed("Texture filter")
+            }
+            return try TextureSampling(wrapS: wrap(wrapS), wrapT: wrap(wrapT),
+                                       min: min.isMultiple(of: 2) ? .nearest : .linear,
+                                       mag: mag == 9728 ? .nearest : .linear,
+                                       mip: min < 9984 ? nil : (min < 9986 ? .nearest : .linear))
+        }
+    }
+    let samplers: [Sampler]?
     struct Map: Decodable { let index: Int; let texCoord: Int? }
     struct Material: Decodable {
         struct PBR: Decodable {
@@ -48,7 +70,7 @@ struct GLTFDocument: Decodable {
         let alphaMode: String?
         let alphaCutoff: Float?
         let emissiveFactor: [Float]?
-        let occlusionTexture: Map?
+        let occlusionTexture, emissiveTexture: Map?
     }
     struct Primitive: Decodable {
         let indices, material, mode: Int?
@@ -63,6 +85,26 @@ struct GLTFDocument: Decodable {
         let matrix, translation, rotation, scale: [Float]?
     }
     struct Scene: Decodable { let nodes: [Int]?; let name: String? }
+    struct Animation: Decodable {
+        struct Channel: Decodable {
+            struct Target: Decodable { let node: Int; let path: String }
+            let sampler: Int
+            let target: Target
+        }
+        struct Sampler: Decodable {
+            let input, output: Int
+            let interpolation: String?
+        }
+        let name: String?
+        let channels: [Channel]
+        let samplers: [Sampler]
+    }
+    struct Skin: Decodable {
+        let inverseBindMatrices: Int?
+        let joints: [Int]
+    }
+    let animations: [Animation]?
+    let skins: [Skin]?
     let asset: Asset
     let extensionsRequired: [String]?
     let buffers: [Buffer]?
@@ -141,6 +183,9 @@ struct GLB: Sendable {
         }
         func float(_ bytes: UnsafeRawBufferPointer, _ i: Int, _ channel: Int) -> Float {
             Float(bitPattern: uint(bytes, i, channel))
+        }
+        func vector4(_ bytes: UnsafeRawBufferPointer, _ i: Int, _ offset: Int = 0) -> SIMD4<Float> {
+            [float(bytes, i, offset), float(bytes, i, offset+1), float(bytes, i, offset+2), float(bytes, i, offset+3)]
         }
         func vector3(_ bytes: UnsafeRawBufferPointer, _ i: Int) -> Vector3 {
             [float(bytes, i, 0), float(bytes, i, 1), float(bytes, i, 2)]

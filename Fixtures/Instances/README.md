@@ -12,3 +12,14 @@ Early measurements on a Nimbus local/ci:20 container with five CPUs and 18 GB, h
 | 10,000 | 52.97 ms | 76.27 ms | 1 | 0 | 800,256 | 0 |
 
 Transient bytes count the aligned uniform reservation and instance records. Static uploads count new geometry and texture bytes requested by Three. The counters exclude driver copies, runtime transport, CPU arrays and the host's drawable.
+
+## Apple Metal development run
+
+At commit `84ab6014aafc28c0ece0a629d6fb41e1005657fd`, the same scene ran in a Nimbus macOS 27 VM on the Apple Paravirtual device. Xcode 27.2, Swift 6.4.2, Debug (-Onone), RGBA8 512 × 512. The benchmark waited for completion between submissions and read Metal command-buffer GPU timestamps. These timings include unoptimized scene updates. They are unsuitable for estimating Release frame rates.
+
+| Instances | CPU median | CPU p95 | GPU median | GPU p95 | Draws | Transient bytes |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 4.40 ms | 4.72 ms | 1.00 ms | 1.17 ms | 1 | 80,256 |
+| 10,000 | 38.52 ms | 41.07 ms | 1.23 ms | 1.37 ms | 1 | 800,256 |
+
+Both sizes reported zero new Metal buffers and zero static uploads after warmup. A subsequent change added 256 bytes per draw for environment lighting.

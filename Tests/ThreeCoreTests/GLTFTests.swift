@@ -42,7 +42,7 @@ private func changing(_ edit: (inout [String: Any]) -> Void) throws -> Data {
         $0["nodes"] = [["mesh": 0, "matrix": matrix], ["mesh": 0]] as [[String: Any]]
         $0["scenes"] = [["nodes": [0, 1]]]
     }
-    let gltf = try await GLTFLoader().load(data)
+    let gltf = try await GLTFLoader(shading: .metallicRoughness).load(data)
     gltf.scene.updateMatrixWorld()
     let a = try #require(gltf.nodes[0].children.first as? Mesh)
     let b = try #require(gltf.nodes[1].children.first as? Mesh)
@@ -69,4 +69,52 @@ private func changing(_ edit: (inout [String: Any]) -> Void) throws -> Data {
     let job = Task { @MainActor in try await loader.load(swatches()) }
     job.cancel()
     await #expect(throws: CancellationError.self) { try await job.value }
+}
+
+@Test @MainActor func tokyoKeyframes() async throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    let data = try Data(contentsOf: root.appendingPathComponent("Examples/Gallery/Sources/Gallery/Assets/Tokyo.glb"))
+    let gltf = try await GLTFLoader(shading: .metallicRoughness).load(data)
+    #expect(gltf.nodes.count == 214)
+    #expect(gltf.animations.first?.duration == 10)
+    #expect(gltf.animations.first?.name == "Take 001")
+    let mixer = AnimationMixer(gltf)
+    try mixer.play()
+    let first = gltf.nodes.map(\.matrixWorld)
+    let mesh = try #require(gltf.nodes[8].children.first as? Mesh)
+    let start = mesh.geometry.data.packed
+    try mixer.update(1)
+    #expect(gltf.nodes.map(\.matrixWorld) != first)
+    #expect(mesh.geometry.data.packed != start)
+    try mixer.setTime(10)
+    #expect(gltf.nodes.map(\.matrixWorld) == first)
+    #expect(mesh.geometry.data.packed == start)
+}
+
+@Test @MainActor func materialSampling() async throws {
+    let bytes = try changing {
+        $0["samplers"] = [["wrapT": 33648, "magFilter": 9728, "minFilter": 9986]]
+        let pbr: [String: Any] = ["metallicFactor": 0.25, "roughnessFactor": 0.5, "baseColorTexture": ["index": 0]]
+        $0["materials"] = [["pbrMetallicRoughness": pbr, "occlusionTexture": ["index": 0],
+                            "emissiveTexture": ["index": 0]]]
+    }
+    let gltf = try await GLTFLoader(shading: .metallicRoughness).load(bytes)
+    let mesh = try #require(gltf.nodes[1].children.first as? Mesh)
+    let material = try #require(mesh.material as? MeshStandardMaterial)
+    let color = try #require(material.map)
+    #expect(color.sampling == TextureSampling(wrapS: .repeatUV, wrapT: .mirroredRepeat,
+                                              min: .nearest, mag: .nearest, mip: .linear))
+    #expect(color === material.emissiveMap)
+    #expect(material.aoMap?.colorSpace == .linear)
+    #expect(color.colorSpace == .sRGB)
+    let clone = try #require(material.clone() as? MeshStandardMaterial)
+    #expect(clone.metalness == 0.25 && clone.roughness == 0.5)
+    #expect(clone.aoMap === material.aoMap)
+    let texture = color.clone()
+    #expect(texture.sampling == color.sampling)
+    texture.sampling.wrapS = .clampToEdge
+    #expect(color.sampling.wrapS == .repeatUV)
+    let invalid = try changing { $0["samplers"] = [["minFilter": 9999]] }
+    await #expect(throws: GLTFError.malformed("Texture filter")) { try await GLTFLoader().load(invalid) }
 }

@@ -6,9 +6,14 @@ let source = URL(fileURLWithPath: files.currentDirectoryPath)
 let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("three")
 try files.createDirectory(at: root, withIntermediateDirectories: true)
 defer { try? files.removeItem(at: root.deletingLastPathComponent()) }
-for item in ["Package.swift", "Package.resolved", "Sources", "Tests", "Examples"] {
+for item in ["Package.swift", "Sources", "Tests", "Examples"] {
     try files.copyItem(at: source.appendingPathComponent(item), to: root.appendingPathComponent(item))
 }
+
+// Linux SwiftPM can remove its unused root lock. Use the gallery lock for
+// both the Apple builds and the Wasm dependency graph.
+try files.copyItem(at: source.appendingPathComponent("Examples/Gallery/Package.resolved"),
+                   to: root.appendingPathComponent("Package.resolved"))
 
 func run(_ args: [String]) throws {
     let process = Process()
