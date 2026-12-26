@@ -118,6 +118,10 @@ public final class MeshLambertMaterial: Material {}
 /// A scene node that draws a geometry with a material. Create a visible cube with Mesh(geometry:
 /// BoxGeometry(), material: MeshBasicMaterial()) and add it to a scene.
 public class Mesh: Object3D {
+    /// Include this opaque mesh in directional shadow maps.
+    public var castShadow = false
+    /// Apply directional shadows to this Lambert material's direct lighting.
+    public var receiveShadow = false
     public var geometry: Geometry
     public var material: Material
 

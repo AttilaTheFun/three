@@ -17,6 +17,9 @@ public final class AmbientLight: Light {}
 /// change the direction. Adjust intensity to change the brightness.
 public final class DirectionalLight: Light {
     public var target = Object3D()
+    /// Opt in to one shadow-casting directional light per scene.
+    public var castShadow = false
+    public private(set) lazy var shadow = DirectionalLightShadow()
 
     public override init(color: Vector3 = [1, 1, 1], intensity: Float = 1) {
         super.init(color: color, intensity: intensity)
@@ -35,11 +38,17 @@ public struct Lighting: Sendable {
     public private(set) var third = Sun.dark
     public private(set) var directionalCount = 0
 
-    @MainActor mutating func add(_ light: Light) {
+    public private(set) var shadow: DirectionalShadowSnapshot?
+
+    @MainActor mutating func add(_ light: Light) throws {
         let energy = light.color * light.intensity
         if let sun = light as? DirectionalLight {
             directionalCount += 1
             sun.target.updateMatrixWorld()
+            if sun.castShadow {
+                guard shadow == nil, directionalCount <= 3 else { throw SceneError.invalidShadow }
+                shadow = try DirectionalShadowSnapshot(sun, index: directionalCount - 1)
+            }
             let direction = normalized(sun.matrixWorld.w.xyz - sun.target.matrixWorld.w.xyz)
             let value = Sun(direction: direction, irradiance: energy)
             switch directionalCount {

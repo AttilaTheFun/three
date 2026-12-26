@@ -38,6 +38,8 @@ extension GLTF {
                     let geometry = deforming.contains(mesh.id) ? mesh.geometry.clone() : mesh.geometry
                     let replica = Mesh(geometry: geometry, material: mesh.material)
                     copyState(mesh, to: replica)
+                    replica.castShadow = mesh.castShadow
+                    replica.receiveShadow = mesh.receiveShadow
                     mapped[mesh.id] = replica
                     target.add(replica)
                 } else { throw unsupported }

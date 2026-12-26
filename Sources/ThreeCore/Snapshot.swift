@@ -78,6 +78,7 @@ public struct DrawPacket: Sendable {
     public let minimum, maximum: Vector3
     public let clip: Matrix4
     public let mirrored: Bool
+    public let castShadow, receiveShadow: Bool
     public let inverseWorld: Matrix4?
     public let lit, standard, sky: Bool
     public let model: Matrix4
@@ -95,6 +96,8 @@ public struct DrawPacket: Sendable {
 
     @MainActor init(mesh: Mesh, eye: Vector3, view: Matrix4, projection: Matrix4) {
         id = mesh.id
+        castShadow = mesh.castShadow
+        receiveShadow = mesh.receiveShadow
         geometryKey = AssetKey(mesh.geometry)
         geometry = mesh.geometry.data
         let material = mesh.material
@@ -139,9 +142,9 @@ public struct DrawPacket: Sendable {
     }
 }
 
-/// A camera transform that cannot be inverted or a projection with nonfinite values. Check the
-/// camera’s scale and projection parameters before rendering.
-public enum SceneError: Error, Equatable { case singularCamera, invalidProjection }
+/// An invalid camera or shadow projection. Check that the camera transform is invertible,
+/// that the projection is finite and that the light and its target have distinct positions.
+public enum SceneError: Error, Equatable { case singularCamera, invalidProjection, invalidShadow }
 
 /// Freezes all inputs on the scene writer. The COW arrays retain the precise
 /// resource versions until the frame holding this snapshot retires.
@@ -159,15 +162,15 @@ public struct SceneSnapshot: Sendable {
         }
         var items = [DrawPacket]()
         var lights = Lighting()
-        func visit(_ node: Object3D) {
+        func visit(_ node: Object3D) throws {
             guard node.visible else { return }
-            if let light = node as? Light { lights.add(light) }
+            if let light = node as? Light { try lights.add(light) }
             if let mesh = node as? Mesh {
                 items.append(DrawPacket(mesh: mesh, eye: camera.matrixWorld.w.xyz, view: view, projection: projection))
             }
-            for child in node.children { visit(child) }
+            for child in node.children { try visit(child) }
         }
-        visit(scene)
+        try visit(scene)
         packets = items
         lighting = lights
     }
