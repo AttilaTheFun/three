@@ -28,6 +28,7 @@ final class GalleryScene {
     private(set) var environmentDemo: EnvironmentDemo?
     private var lighting: LightingDemo?
     private(set) var fox: FoxDemo?
+    private(set) var bloom: BloomDemo?
     private var benchmarkFrame = 0
     private(set) var model: ModelDemo?
     private var loading = false
@@ -53,7 +54,7 @@ final class GalleryScene {
     var interactive: Bool { demo == "tokyo" && environment["ISO_THREE_TIME"] == nil }
     var showsControls: Bool { environment["ISO_THREE_POSTER"] != "1" }
     var showModel: Bool {
-        demo == "tokyo" || demo == "glb" || demo == "fox" || demo == "environment"
+        demo == "tokyo" || demo == "glb" || demo == "fox" || demo == "environment" || demo == "bloom"
     }
 
     func load(page: URL?, done: @escaping @MainActor () -> Void) {
@@ -64,7 +65,9 @@ final class GalleryScene {
         loading = true
         Task {
             do {
-                if demo == "fox" {
+                if demo == "bloom" {
+                    bloom = try await BloomDemo(page: page)
+                } else if demo == "fox" {
                     fox = try await FoxDemo(page: page, shadows: environment["ISO_THREE_SHADOWS"] != "0")
                     fox?.paused = showsPicker
                 } else if demo == "environment" {
@@ -202,6 +205,11 @@ final class GalleryScene {
             #endif
             try probe.render(into: target)
         }
+        else if let bloom, let renderer {
+            guard try renderer.render(into: target, encode: { command in
+                try bloom.encode(into: target, renderer: renderer, command: command)
+            }) else { return }
+        }
         else if let fox, let renderer {
             // For timing comparisons, sample the same poses on both engines
             // regardless of load time, display refresh rate or skipped frames.
@@ -238,7 +246,7 @@ final class GalleryScene {
         }
         else { return }
         // Particles draw once to a linear texture, then once to the display.
-        meter?.submit(at: ProcessInfo.processInfo.systemUptime, draws: renderer?.drawCount ?? 2,
+        meter?.submit(at: ProcessInfo.processInfo.systemUptime, draws: bloom?.draws ?? renderer?.drawCount ?? 2,
                       width: target.width, height: target.height)
     }
 }

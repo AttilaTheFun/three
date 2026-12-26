@@ -13,6 +13,7 @@ extension View {
                 scene.terrain?.orbit([Float(d.width), Float(d.height)], ended: false)
                 scene.fox?.orbit([Float(d.width), Float(d.height)], ended: false)
                 scene.environmentDemo?.orbit([Float(d.width), Float(d.height)], ended: false)
+                scene.bloom?.orbit([Float(d.width), Float(d.height)], ended: false)
             }
             .onEnded { value in
                 let d = value.translation
@@ -21,12 +22,15 @@ extension View {
                 scene.terrain?.orbit([Float(d.width), Float(d.height)], ended: true)
                 scene.fox?.orbit([Float(d.width), Float(d.height)], ended: true)
                 scene.environmentDemo?.orbit([Float(d.width), Float(d.height)], ended: true)
+                scene.bloom?.orbit([Float(d.width), Float(d.height)], ended: true)
                 // The DOM host supplies translation only. A zero size selects
                 // the center ray, as does releasing an orbit on Apple.
                 if abs(d.width) < 3, abs(d.height) < 3, size.width > 0, size.height > 0 {
                     let x = Float(value.location.x / size.width)
                     let y = Float(value.location.y / size.height)
-                    scene.terrain?.pick([2 * x - 1, 1 - 2 * y])
+                    let point = SIMD2(2 * x - 1, 1 - 2 * y)
+                    scene.terrain?.pick(point)
+                    scene.bloom?.toggle(point)
                 } else {
                     scene.terrain?.pick(.zero)
                 }
@@ -38,6 +42,7 @@ extension View {
                 scene.terrain?.magnify(Float($0), ended: false)
                 scene.fox?.magnify(Float($0), ended: false)
                 scene.environmentDemo?.magnify(Float($0), ended: false)
+                scene.bloom?.magnify(Float($0), ended: false)
             }
             .onEnded {
                 scene.model?.magnify(Float($0), ended: true)
@@ -45,6 +50,7 @@ extension View {
                 scene.terrain?.magnify(Float($0), ended: true)
                 scene.fox?.magnify(Float($0), ended: true)
                 scene.environmentDemo?.magnify(Float($0), ended: true)
+                scene.bloom?.magnify(Float($0), ended: true)
             }
         return contentShape(Rectangle()).gesture(orbit.simultaneously(with: zoom))
     }
@@ -102,6 +108,8 @@ struct InteractiveDemo<Surface: View>: View {
                     FoxControls(demo: fox)
                 } else if let demo = scene.environmentDemo {
                     EnvironmentControls(demo: demo)
+                } else if let demo = scene.bloom {
+                    BloomControls(demo: demo)
                 } else {
                     TerrainControls(scene: scene)
                 }

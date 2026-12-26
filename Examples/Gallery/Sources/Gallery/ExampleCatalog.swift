@@ -6,7 +6,7 @@ struct Example: Identifiable, Sendable {
 
     static func usesInteractiveSurface(_ id: String) -> Bool {
         switch id {
-        case "terrain", "attractors", "fox", "environment": true
+        case "terrain", "attractors", "fox", "environment", "bloom": true
         default: false
         }
     }
@@ -28,6 +28,9 @@ let examples = [
     Example(id: "environment", title: "HDR environments",
             detail: "Turn a polished torus knot under four environments. Adjust metalness, roughness and exposure to see how they change its reflections.",
             source: "EnvironmentDemo", symbol: "sun.max"),
+    Example(id: "bloom", title: "Selective bloom",
+            detail: "Choose which of 50 spheres glow. Control the threshold, brightness and spread of the light.",
+            source: "BloomDemo", symbol: "sparkles"),
     Example(id: "instances", title: "10,000 instances",
             detail: "One mesh draws a field of colored boxes in a single draw call.",
             source: "InstancesDemo", symbol: "square.stack.3d.up"),

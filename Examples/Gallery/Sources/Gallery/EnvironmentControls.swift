@@ -1,5 +1,23 @@
 import SwiftUI
 
+private extension View {
+    func adjustment(_ name: String, value: Binding<Double>, min: Double = 0, max: Double = 1,
+                            set: @escaping (Float) -> Void) -> some View {
+        HStack(spacing: 8) {
+            Text(name).frame(width: 84, alignment: .leading)
+            Slider(value: Binding(get: { value.wrappedValue }, set: { number in
+                value.wrappedValue = number
+                set(Float(number))
+            }), in: min...max)
+            .accessibilityLabel(Text(name))
+            .frame(width: 126, height: 36)
+            Text(String((value.wrappedValue * 100).rounded() / 100))
+                .font(.system(size: 12, design: .monospaced))
+                .frame(width: 40, alignment: .trailing)
+        }
+    }
+}
+
 struct EnvironmentControls: View {
     let demo: EnvironmentDemo
     @State private var expanded = false
@@ -9,22 +27,6 @@ struct EnvironmentControls: View {
     @State private var roughness = 0.1
     @State private var metalness = 1.0
     @State private var exposure = 1.0
-
-    private func adjustment(_ name: String, value: Binding<Double>, max: Double = 1,
-                            set: @escaping (Float) -> Void) -> some View {
-        HStack(spacing: 8) {
-            Text(name).frame(width: 84, alignment: .leading)
-            Slider(value: Binding(get: { value.wrappedValue }, set: { number in
-                value.wrappedValue = number
-                set(Float(number))
-            }), in: 0...max)
-            .accessibilityLabel(Text(name))
-            .frame(width: 126, height: 36)
-            Text(String((value.wrappedValue * 100).rounded() / 100))
-                .font(.system(size: 12, design: .monospaced))
-                .frame(width: 40, alignment: .trailing)
-        }
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -53,6 +55,42 @@ struct EnvironmentControls: View {
                     expanded.toggle()
                 }
                 PlaybackButton { demo.paused = $0 }
+                galleryControl("arrow.counterclockwise", "Reset view") { demo.resetView() }
+            }
+        }
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundColor(.white)
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 20).fill(Color(red: 0.10, green: 0.10, blue: 0.14).opacity(0.94)))
+        .padding(.bottom, 12)
+    }
+}
+
+struct BloomControls: View {
+    let demo: BloomDemo
+    @State private var expanded = false
+    @State private var threshold = 0.0
+    @State private var strength = 1.0
+    @State private var radius = 0.5
+    @State private var exposure = 1.0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if expanded {
+                adjustment("Threshold", value: $threshold) { demo.threshold = $0 }
+                adjustment("Strength", value: $strength, max: 3) { demo.strength = $0 }
+                adjustment("Radius", value: $radius) { demo.radius = $0 }
+                adjustment("Exposure", value: $exposure, min: 0.1, max: 2) { demo.exposure = $0 }
+            }
+            HStack(spacing: 0) {
+                Button(action: { demo.toggle(.zero) }) {
+                    Text("Toggle center").frame(width: 112, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Toggle center sphere"))
+                galleryControl("slider.horizontal.3", expanded ? "Hide bloom" : "Edit bloom") {
+                    expanded.toggle()
+                }
                 galleryControl("arrow.counterclockwise", "Reset view") { demo.resetView() }
             }
         }
