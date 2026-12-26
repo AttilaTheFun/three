@@ -54,7 +54,6 @@ extension GLTF {
                         inverseBind: skin.inverseBind, weights: skin.weights)
         }
         let result = GLTF(scene: copy, nodes: groups, animations: animations, skins: bindings)
-        for group in groups where group.parent == nil { group.updateMatrixWorld() }
         try result.updateSkins()
         return result
     }

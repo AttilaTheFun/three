@@ -198,6 +198,17 @@ private func changing(vertices: [Float] = [], _ edit: (inout [String: Any]) -> V
     #expect(first.geometry.data.packed == sample)
     #expect(original.geometry.data.packed == pose)
     #expect(source.nodes.map(\.matrixWorld) == before)
+
+    // A skeleton can live outside the selected scene. Its root and all
+    // descendants must follow subsequent poses in each clone.
+    b.nodes[6].removeFromParent()
+    let detached = try b.clone()
+    let deformed = try #require(detached.nodes[8].children.first as? Mesh)
+    let initial = deformed.geometry.data.position(at: 0)
+    detached.nodes[6].position.x += 5
+    try detached.updateSkins()
+    #expect(abs(deformed.geometry.data.position(at: 0).x - initial.x - 5) < 0.001)
+    #expect(b.nodes[6].position.x != detached.nodes[6].position.x)
 }
 
 @Test @MainActor func cloneUnselectedNodes() async throws {

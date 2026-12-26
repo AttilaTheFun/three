@@ -14,6 +14,8 @@ public struct GLTF {
     public func updateSkins() throws {
         guard !skins.isEmpty else { return }
         scene.updateMatrixWorld()
+        // Animation tracks can target joints outside the selected scene.
+        for node in nodes where node.parent == nil { node.updateMatrixWorld() }
         for skin in skins { try skin.update() }
     }
 }
