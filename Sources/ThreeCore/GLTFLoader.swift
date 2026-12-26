@@ -178,24 +178,39 @@ public struct GLTFLoader: Sendable {
 
 extension GLB {
     func geometry(_ p: GLTFDocument.Primitive) throws -> GeometryData {
-        guard (p.mode ?? 4) == 4, let index = p.indices else { throw GLTFError.unsupported("Expected indexed triangles") }
+        guard (p.mode ?? 4) == 4 else { throw GLTFError.unsupported("Expected triangles") }
         guard p.targets == nil else { throw GLTFError.unsupported("Morph targets") }
         guard let position = p.attributes["POSITION"] else { throw GLTFError.malformed("POSITION") }
         let positions = try stream(position, "VEC3")
-        let indices = try stream(index, "SCALAR", unsigned: true)
+        let indices = try p.indices.map { try stream($0, "SCALAR", unsigned: true) }
+        let indexCount = indices?.count ?? positions.count
         let normals = try p.attributes["NORMAL"].map { try stream($0, "VEC3", count: positions.count) }
         let uv = try p.attributes["TEXCOORD_0"].map { try stream($0, "VEC2", count: positions.count) }
         let uv1 = try p.attributes["TEXCOORD_1"].map { try stream($0, "VEC2", count: positions.count) }
-        guard positions.count <= 2_000_000, indices.count <= 6_000_000 else {
+        guard positions.count <= 2_000_000, indexCount <= 6_000_000 else {
             throw GLTFError.unsupported("Primitive size")
         }
         return try bytes.withUnsafeBytes { buffer in
-            let vertices = try (0..<positions.count).map { i in
+            var vertices = try (0..<positions.count).map { i in
                 if i.isMultiple(of: 4096) { try Task.checkCancellation() }
                 return Vertex(positions.vector3(buffer, i), normal: normals?.vector3(buffer, i) ?? [0, 0, 1],
                               uv: uv?.vector2(buffer, i) ?? .zero, uv1: uv1?.vector2(buffer, i))
             }
-            let list = (0..<indices.count).map { indices.uint(buffer, $0) }
+            // A non-indexed triangle list has three unique corners per face.
+            // Preserve their order so skin weights still index the same vertices.
+            if indices == nil, normals == nil {
+                for i in stride(from: 0, to: positions.count - 2, by: 3) {
+                    if i.isMultiple(of: 4096) { try Task.checkCancellation() }
+                    let a = vertices[i].position
+                    let normal = normalized(cross(vertices[i + 1].position - a, vertices[i + 2].position - a))
+                    if normal == .zero { continue } // Retain the finite fallback on degenerate triangles.
+                    for j in i...i + 2 { vertices[j].normal = normal }
+                }
+            }
+            let list = try (0..<indexCount).map { i in
+                if i.isMultiple(of: 4096) { try Task.checkCancellation() }
+                return indices?.uint(buffer, i) ?? UInt32(i)
+            }
             do { return try GeometryData(vertices: vertices, indices: list) }
             catch { throw GLTFError.malformed("Geometry: \(error)") }
         }
