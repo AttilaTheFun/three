@@ -121,6 +121,7 @@ public typealias Geometry = ThreeCore.Geometry
 public typealias GeometryData = ThreeCore.GeometryData
 public typealias Vertex = ThreeCore.Vertex
 public typealias BoxGeometry = ThreeCore.BoxGeometry
+public typealias TorusKnotGeometry = ThreeCore.TorusKnotGeometry
 public typealias BufferGeometry<Record> = ThreeCore.BufferGeometry<Record>
 public typealias Mesh = ThreeCore.Mesh
 public typealias Texture = ThreeCore.Texture
