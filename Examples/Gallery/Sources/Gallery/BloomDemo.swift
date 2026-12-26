@@ -26,6 +26,10 @@ import Three
     var radius: Float = 0.5
     var exposure: Float = 1
     private(set) var draws = 0
+    var resolution: String? {
+        guard let base else { return nil }
+        return "\(base.width) × \(base.height)"
+    }
     private var selectionVersion = 0
     private struct Frame: Equatable {
         let width, height, selection: Int
