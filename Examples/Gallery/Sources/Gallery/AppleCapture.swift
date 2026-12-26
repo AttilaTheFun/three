@@ -90,14 +90,18 @@ enum AppleCapture {
         try report.write(to: url, atomically: true, encoding: .utf8)
     }
 
-    static func capture(at directory: String, queue: any MTLCommandQueue, demo: String) async throws {
+    static func capture(at directory: String, queue: any MTLCommandQueue, demo: String,
+                        particleCount: Int? = nil) async throws {
         let folder = try folder(directory)
         let renderer = try Renderer(device: queue.device)
         let cube = try CubeDemo(texture: CubeDemo.crate())
         let model = demo == "tokyo" ? try await ModelDemo(page: nil, tokyo: true) : nil
         try model?.prepare(renderer: renderer)
         let terrain = demo == "terrain" ? try TerrainDemo() : nil
-        let prefix = model != nil ? "tokyo" : (terrain != nil ? "terrain" : "cube")
+        let attractors = try particleCount.map {
+            try AttractorsDemo(device: queue.device, format: .rgba8Unorm, count: $0, packed: true)
+        }
+        let prefix = model != nil || terrain != nil || attractors != nil ? demo : "cube"
         for time in [0, 1] {
             let target = try RenderTarget.offscreen(queue: queue, width: 512, height: 512)
             guard let command = queue.makeCommandBuffer(), let texture = target.pass.colorAttachments[0].texture else {
@@ -111,6 +115,9 @@ enum AppleCapture {
                 if time == 1 { terrain.pick([0.75, 0.6]) }
                 terrain.prepare(target)
                 try renderer.encode(terrain.scene, camera: terrain.camera, into: target, commandBuffer: command)
+            } else if let attractors {
+                // Match the initial displayed step, then advance one simulated second.
+                try attractors.encode(into: target, command: command, steps: time == 0 ? 1 : 60)
             } else {
                 cube.update(time: Double(time), width: target.width, height: target.height)
                 try renderer.encode(cube.scene, camera: cube.camera, into: target, commandBuffer: command)

@@ -18,7 +18,7 @@ On a Mac with Xcode and Bazel, run `bazel run //Examples/Gallery:macos` from the
 
 On Linux with clang and Bazelisk, run `bazel run //Examples/Gallery:web`. Open the printed URL in a WebGPU browser. To capture the scene at one second, use `?ISO_THREE_TIME=1` in the browser or set the `ISO_THREE_TIME=1` environment variable for the native app.
 
-Set `ISO_THREE_DEMO=cube` in the environment or browser query to switch scenes. The [cube example](Examples/Gallery/Sources/Gallery/CubeDemo.swift) uses the same scene, shaders and draws in both builds. The host supplies a monotonic clock and the frame's attachments. The colored corner marks make texture orientation visible.
+Choose a scene from the menu in the upper left. For a direct launch, set `ISO_THREE_DEMO=cube` in the environment or browser query. The [cube example](Examples/Gallery/Sources/Gallery/CubeDemo.swift) uses the same scene, shaders and draws in both builds. The host supplies a monotonic clock and the frame's attachments. The colored corner marks make texture orientation visible.
 
 Set `ISO_THREE_DEMO=instances` to run [dynamic instancing](Fixtures/Instances/README.md) or `ISO_THREE_DEMO=lighting` for the orthographic transparency test.
 

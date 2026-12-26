@@ -140,11 +140,13 @@ final class GalleryScene {
                 cube = try CubeDemo(texture: CubeDemo.crate())
             }
             #if canImport(ImageIO) && canImport(Darwin)
-            if let folder = environment["ISO_THREE_CAPTURE"], let renderer {
+            if let folder = environment["ISO_THREE_CAPTURE"] {
                 let queue = target.queue
-                renderer.onFrameComplete = { [weak self, weak renderer] result in
-                    guard let self, renderer?.onFrameComplete != nil else { return }
-                    renderer?.onFrameComplete = nil
+                let complete: @MainActor @Sendable (Result<Double?, RenderError>) -> Void = { [weak self] result in
+                    guard let self, self.renderer?.onFrameComplete != nil || self.attractors?.onFrameComplete != nil
+                    else { return }
+                    self.renderer?.onFrameComplete = nil
+                    self.attractors?.onFrameComplete = nil
                     let proof = self.environment["ISO_THREE_PROOF"] == "1"
                     if proof { self.proofStarted = true }
                     Task {
@@ -153,7 +155,8 @@ final class GalleryScene {
                             if let launch = self.environment["ISO_THREE_LAUNCH"].flatMap(Double.init) {
                                 try AppleCapture.firstFrame(at: folder, launch: launch)
                             }
-                            try await AppleCapture.capture(at: folder, queue: queue, demo: self.demo)
+                            try await AppleCapture.capture(at: folder, queue: queue, demo: self.demo,
+                                                           particleCount: self.attractors?.count)
                             if proof && self.demo == "tokyo" {
                                 try await AppleCapture.capture(at: folder, queue: queue, demo: "cube")
                             }
@@ -164,6 +167,8 @@ final class GalleryScene {
                         catch { print("Three capture failed: \(error)") }
                     }
                 }
+                renderer?.onFrameComplete = complete
+                attractors?.onFrameComplete = complete
             }
             #endif
             device = frame.device

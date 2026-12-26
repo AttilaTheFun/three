@@ -138,6 +138,48 @@ func interact(root: String, output: String) throws {
     guard a == b, rotated != b, varied(portrait), varied(landscape) else {
         throw CaptureError.invalidResponse("Orbit controls or resize")
     }
+
+    // Drive the same application instance through both new render paths.
+    // Locate the controls by accessibility label so row order is immaterial.
+    func click(_ label: String) throws {
+        let script = """
+        const element = Array.from(document.querySelectorAll('[aria-label]'))
+            .find(e => e.getAttribute('aria-label') === arguments[0]);
+        if (!element) return false;
+        element.click();
+        return true;
+        """
+        for _ in 0..<50 {
+            let clicked = try request(root + "/execute/sync", ["script": script, "args": [label]])
+            if clicked as? Bool == true { return }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        throw CaptureError.invalidResponse("Missing control " + label)
+    }
+
+    try click("Choose example")
+    try click("Terrain raycasting")
+    let terrain = try snapshot("terrain", width: 960, height: 540)
+    let marker = (250..<290).contains { y in
+        (460..<500).contains { x in
+            let i = (960 * y + x) * 3
+            return terrain[i] < 120 && terrain[i + 1] > 190 && terrain[i + 2] > 200
+        }
+    }
+    guard marker, varied(terrain) else { throw CaptureError.invalidResponse("Terrain and hit marker") }
+
+    try click("Choose example")
+    try click("Attractor particles")
+    let first = try snapshot("particles", width: 960, height: 540)
+    let second = try snapshot("particles-next", width: 960, height: 540)
+    // Exclude both toolbars. The particles occupy a small fraction of the black canvas.
+    let region = (960 * 80 * 3)..<(960 * 440 * 3)
+    let lit = stride(from: region.lowerBound, to: region.upperBound, by: 3).filter { i in
+        first[i] != 0 || first[i + 1] != 0 || first[i + 2] != 0
+    }.count
+    guard (200..<20000).contains(lit), first[region] != second[region] else {
+        throw CaptureError.invalidResponse("Attractor simulation")
+    }
 }
 
 func capture(url: String, output: String, reference: String? = nil, center: [UInt8] = []) throws {
@@ -174,7 +216,7 @@ func capture(url: String, output: String, reference: String? = nil, center: [UIn
         "params": ["width": size, "height": size, "deviceScaleFactor": 1, "mobile": false] as [String: Any],
     ])
     _ = try request(root + "/url", ["url": url])
-    let benchmark = url.contains("ISO_THREE_COUNT=")
+    let benchmark = url.contains("=instances") && url.contains("ISO_THREE_COUNT=")
     var benchmarkFinished = false
     for _ in 0..<(benchmark ? 120 : 30) {
         Thread.sleep(forTimeInterval: 1)
@@ -293,7 +335,7 @@ func checkGallery() throws {
                 return
             }
             if ProcessInfo.processInfo.environment["THREE_INTERACT"] != nil {
-                try capture(url: url + "?test=interactive", output: CommandLine.arguments[3])
+                try capture(url: url + "?ISO_THREE_COUNT=8192&test=interactive", output: CommandLine.arguments[3])
                 return
             }
             if ProcessInfo.processInfo.environment["THREE_BENCHMARK"] != nil {
@@ -314,7 +356,7 @@ func checkGallery() throws {
             if ProcessInfo.processInfo.environment["THREE_TOKYO"] != nil { return }
             // Keep the review screenshot at time zero. Exercise playback and controls separately.
             try capture(url: url + "?ISO_THREE_PROOF=1", output: path + ".gallery.png")
-            try capture(url: url + "?test=interactive", output: path + ".interactive.png")
+            try capture(url: url + "?ISO_THREE_COUNT=8192&test=interactive", output: path + ".interactive.png")
             try capture(url: url + "?ISO_THREE_DEMO=glb", output: CommandLine.arguments[3] + ".glb.png")
             try capture(url: url + "?ISO_THREE_DEMO=instances&ISO_THREE_TIME=0",
                         output: CommandLine.arguments[3] + ".instances.png")

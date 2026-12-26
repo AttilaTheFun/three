@@ -87,16 +87,42 @@ final class AttractorsDemo {
         encoder.endEncoding()
     }
 
+    #if canImport(ImageIO) && canImport(Darwin)
+    var onFrameComplete: (@MainActor @Sendable (Result<Double?, RenderError>) -> Void)?
+    #endif
+
     func draw(_ target: RenderTarget) throws {
+        guard let command = target.queue.makeCommandBuffer() else {
+            throw RenderError.commandFailed("Particle command buffer")
+        }
+        try encode(into: target, command: command)
+        if let drawable = target.drawable { command.present(drawable) }
+        #if canImport(ImageIO) && canImport(Darwin)
+        if let onFrameComplete {
+            command.addCompletedHandler { buffer in
+                let duration = buffer.gpuEndTime - buffer.gpuStartTime
+                let result: Result<Double?, RenderError> = buffer.status == .completed
+                    ? .success(duration > 0 ? duration : nil)
+                    : .failure(.commandFailed("Particle command buffer failed on " + buffer.device.name))
+                Task { @MainActor in onFrameComplete(result) }
+            }
+        }
+        #endif
+        command.commit()
+    }
+
+    func encode(into target: RenderTarget, command: any MTLCommandBuffer, steps: Int = 1) throws {
         camera.aspect = Float(target.width) / Float(target.height)
         let horizontal = radius * cos(elevation)
         camera.position = [horizontal * sin(azimuth), radius * sin(elevation), horizontal * cos(azimuth)]
         camera.lookAt(.zero)
         camera.updateMatrixWorld()
-        guard let command = target.queue.makeCommandBuffer(), let view = camera.matrixWorld.invertedAffine()
+        guard let view = camera.matrixWorld.invertedAffine()
         else { throw RenderError.commandFailed("Particle frame") }
         if needsReset { try dispatch(initialize, command: command) }
-        if !paused { try dispatch(advance, command: command) }
+        if !paused {
+            for _ in 0..<steps { try dispatch(advance, command: command) }
+        }
         target.pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
         guard let encoder = command.makeRenderCommandEncoder(descriptor: target.pass) else {
             throw RenderError.commandFailed("Particle render encoder")
@@ -109,8 +135,6 @@ final class AttractorsDemo {
         encoder.drawIndexedPrimitives(type: .triangle, indexCount: 6 * batch, indexType: .uint16,
             indexBuffer: indices, indexBufferOffset: 0, instanceCount: (count + batch - 1) / batch)
         encoder.endEncoding()
-        if let drawable = target.drawable { command.present(drawable) }
-        command.commit()
         needsReset = false
     }
 
