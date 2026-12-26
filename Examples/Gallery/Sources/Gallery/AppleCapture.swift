@@ -1,6 +1,7 @@
 #if canImport(ImageIO) && canImport(Darwin)
 import CoreGraphics
 import Foundation
+import Darwin
 import ImageIO
 import Metal
 import Three
@@ -8,46 +9,89 @@ import Three
 /// Proof captures are offscreen to exclude display scaling and window chrome.
 @MainActor
 enum AppleCapture {
+    static func folder(_ path: String) throws -> URL {
+        let url = path == "Documents"
+            ? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            : URL(fileURLWithPath: path)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    static func firstFrame(at directory: String, launch: Double) throws {
+        let elapsed = Date().timeIntervalSince1970 - launch
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / MemoryLayout<integer_t>.size)
+        let status = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        var result = "Launch request through first GPU completion: \(elapsed * 1000) ms\n"
+        if status == KERN_SUCCESS {
+            result += "Physical footprint \(info.phys_footprint) bytes, resident \(info.resident_size) bytes\n"
+        }
+        try result.write(to: folder(directory).appendingPathComponent("launch.txt"), atomically: true, encoding: .utf8)
+    }
+
     static func benchmark(at directory: String, queue: any MTLCommandQueue) async throws {
-        let url = URL(fileURLWithPath: directory).appendingPathComponent("benchmark.txt")
+        let url = try folder(directory).appendingPathComponent("benchmark.txt")
         var report = "\(queue.device.name) • 512×512 RGBA8 • 10 warmup, 60 measured\n"
-        for count in [1000, 10000] {
+        func now() -> Double { ProcessInfo.processInfo.systemUptime }
+        func metrics(_ timings: [Double]) -> String {
+            guard timings.count == 60 else { return "unavailable" }
+            let sorted = timings.sorted()
+            return "median \((sorted[29] + sorted[30]) / 2) ms, p95 \(sorted[56]) ms"
+        }
+        for count in [1000, 10000, 0] {
             let renderer = try Renderer(device: queue.device)
-            let demo = try InstancesDemo(count: count)
+            let tokyo = count == 0 ? try await ModelDemo(page: nil, tokyo: true) : nil
+            let instances = count == 0 ? nil : try InstancesDemo(count: count)
+            try tokyo?.prepare(renderer: renderer)
             let target = try RenderTarget.offscreen(queue: queue, width: 512, height: 512)
-            var gpu = [Double](), cpu = [Double]()
+            var gpu = [Double](), cpu = [Double](), updates = [Double](), skins = [Double]()
             for frame in 0..<70 {
-                let start = ProcessInfo.processInfo.systemUptime
-                try demo.update(time: Double(frame) / 60, width: 512, height: 512)
-                let seconds: Double? = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Double?, any Error>) in
+                let start = now()
+                let time = Double(frame) / 60
+                let scene: Scene, camera: Camera
+                if let tokyo {
+                    try tokyo.update(time: time, target: target)
+                    scene = tokyo.model.scene
+                    camera = tokyo.camera
+                } else if let instances {
+                    try instances.update(time: time, width: 512, height: 512)
+                    scene = instances.scene
+                    camera = instances.camera
+                } else { fatalError("Missing benchmark scene") }
+                if frame >= 10 { updates.append((now() - start) * 1000) }
+                let seconds = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Double?, any Error>) in
                     renderer.onFrameComplete = { result in
                         continuation.resume(with: result.mapError { $0 as Error })
                     }
                     do {
-                        guard try renderer.render(demo.scene, camera: demo.camera, into: target) else {
+                        guard try renderer.render(scene, camera: camera, into: target) else {
                             throw RenderError.commandFailed("Unexpected dropped benchmark frame")
                         }
-                        let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
-                        if frame >= 10 { cpu.append(elapsed) }
+                        if frame >= 10 { cpu.append((now() - start) * 1000) }
                     } catch { continuation.resume(throwing: error) }
                 }
                 if frame >= 10, let seconds { gpu.append(seconds * 1000) }
+                // Repeat the current pose after GPU retirement. This isolates
+                // deformation cost without adding instrumentation to the mixer.
+                if let tokyo, frame >= 10 {
+                    let start = now()
+                    try tokyo.model.updateSkins()
+                    skins.append((now() - start) * 1000)
+                }
             }
-            func metrics(_ timings: [Double]) -> String {
-                guard timings.count == 60 else { return "unavailable" }
-                let sorted = timings.sorted()
-                return "median \((sorted[29] + sorted[30]) / 2) ms, p95 \(sorted[56]) ms"
-            }
-            report += "\(count) CPU \(metrics(cpu)), GPU \(metrics(gpu)), draws \(renderer.drawCount), static uploads \(renderer.uploadedBytes), transient \(renderer.transientBytes), allocations \(renderer.transientAllocations)\n"
+            report += "\(count == 0 ? "Tokyo" : String(count)) CPU \(metrics(cpu)), GPU \(metrics(gpu)), draws \(renderer.drawCount), uploads \(renderer.uploadedBytes), transient \(renderer.transientBytes), allocations \(renderer.transientAllocations)\n"
+            report += "Scene update \(metrics(updates))\n"
+            if !skins.isEmpty { report += "Skin refresh alone (same pose) \(metrics(skins))\n" }
         }
         try report.write(to: url, atomically: true, encoding: .utf8)
     }
 
     static func capture(at directory: String, queue: any MTLCommandQueue, tokyo: Bool) async throws {
-        let folder = directory == "Documents"
-            ? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            : URL(fileURLWithPath: directory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let folder = try folder(directory)
         let renderer = try Renderer(device: queue.device)
         let cube = try CubeDemo(texture: CubeDemo.crate())
         let model = tokyo ? try await ModelDemo(page: nil, tokyo: true) : nil
