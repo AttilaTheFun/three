@@ -32,7 +32,17 @@ final class GalleryScene {
     private let start = ProcessInfo.processInfo.systemUptime
     private let environment = ProcessInfo.processInfo.environment
 
-    var demo: String { environment["ISO_THREE_DEMO"] ?? "tokyo" }
+    let demo: String
+
+    init(demo: String? = nil) {
+        self.demo = demo ?? environment["ISO_THREE_DEMO"] ?? "tokyo"
+    }
+
+    var showsPicker: Bool {
+        showsControls && environment["ISO_THREE_TIME"] == nil && environment["ISO_THREE_CAPTURE"] == nil &&
+        environment["ISO_THREE_BENCHMARK"] != "1" && environment["ISO_THREE_PROOF"] != "1" && demo != "probe"
+    }
+
     var interactive: Bool { demo == "tokyo" && environment["ISO_THREE_TIME"] == nil }
     var showsControls: Bool { environment["ISO_THREE_POSTER"] != "1" }
     var showModel: Bool {
@@ -93,7 +103,7 @@ final class GalleryScene {
         if let loadError { throw loadError }
         if proofStarted { return }
         let target = try RenderTarget(frame: frame)
-        let diagnostic = environment["ISO_THREE_DEMO"] == "probe"
+        let diagnostic = demo == "probe"
         if device !== frame.device {
             if diagnostic {
                 probe = try RenderProbe(device: frame.device, format: frame.texture.pixelFormat)
@@ -116,13 +126,13 @@ final class GalleryScene {
                                                 count: count, packed: environment["ISO_THREE_BATCH"] != "1")
             } else if showModel {
                 renderer = try Renderer(device: frame.device)
-            } else if environment["ISO_THREE_DEMO"] == "instances" {
+            } else if demo == "instances" {
                 renderer = try Renderer(device: frame.device)
                 instances = try InstancesDemo(count: environment["ISO_THREE_COUNT"] == "1000" ? 1000 : 10000)
             } else if demo == "terrain" {
                 renderer = try Renderer(device: frame.device)
                 terrain = try TerrainDemo()
-            } else if environment["ISO_THREE_DEMO"] == "lighting" {
+            } else if demo == "lighting" {
                 renderer = try Renderer(device: frame.device)
                 lighting = try LightingDemo()
             } else {
@@ -190,6 +200,22 @@ final class GalleryScene {
 
 @main
 struct Gallery: App {
+    var body: some SwiftUI.Scene {
+        WindowGroup("Three") {
+            #if os(WASI)
+            GalleryView()
+            #else
+            GalleryView().shireworks()
+            #endif
+        }
+        #if os(macOS)
+        .commands { ShakeKitCommands() }
+        #endif
+    }
+}
+
+struct GalleryView: View {
+    @State private var page: URL?
     @State private var scene = GalleryScene()
     @State private var loaded = false
     @State private var paused = false
@@ -212,15 +238,34 @@ struct Gallery: App {
         .ignoresSafeArea()
     }
 
+    private func load(_ next: GalleryScene) {
+        next.load(page: page) {
+            if next === scene { loaded = true }
+        }
+    }
+
+    private func select(_ id: String) {
+        guard scene.demo != id || failure != nil else { return }
+        let next = GalleryScene(demo: id)
+        scene = next
+        loaded = false
+        paused = false
+        failure = nil
+        spin = 2.75
+        load(next)
+    }
+
     private func orbitSurface(size: CGSize) -> some View {
         let orbit = DragGesture(minimumDistance: 0)
             .onChanged { value in
                 let d = value.translation
+                scene.model?.orbit(x: Float(d.width), y: Float(d.height), ended: false)
                 scene.attractors?.orbit([Float(d.width), Float(d.height)], ended: false)
                 scene.terrain?.orbit([Float(d.width), Float(d.height)], ended: false)
             }
             .onEnded { value in
                 let d = value.translation
+                scene.model?.orbit(x: Float(d.width), y: Float(d.height), ended: true)
                 scene.attractors?.orbit([Float(d.width), Float(d.height)], ended: true)
                 scene.terrain?.orbit([Float(d.width), Float(d.height)], ended: true)
                 // The DOM host supplies translation only. A zero size selects
@@ -235,10 +280,12 @@ struct Gallery: App {
             }
         let zoom = MagnificationGesture()
             .onChanged {
+                scene.model?.magnify(Float($0), ended: false)
                 scene.attractors?.magnify(Float($0), ended: false)
                 scene.terrain?.magnify(Float($0), ended: false)
             }
             .onEnded {
+                scene.model?.magnify(Float($0), ended: true)
                 scene.attractors?.magnify(Float($0), ended: true)
                 scene.terrain?.magnify(Float($0), ended: true)
             }
@@ -299,65 +346,56 @@ struct Gallery: App {
         .padding(.bottom, 16)
     }
 
-    var body: some SwiftUI.Scene {
-        WindowGroup("Three") {
-            ZStack(alignment: .bottom) {
-                if let failure {
-                    Text(failure).padding()
-                } else if !canMountSurface {
-                    Text("Three requires a Metal device.")
-                } else if scene.showModel && !loaded {
-                    ZStack {
-                        Color(red: 0.88, green: 0.91, blue: 0.92).ignoresSafeArea()
-                        ProgressView("Loading scene…")
-                    }
-                } else if scene.demo == "attractors" {
-                    orbitSurface(size: .zero)
-                    if scene.showsControls {
-                        HStack(spacing: 4) {
-                            control("arrow.counterclockwise", "Reset particles") { scene.attractors?.needsReset = true }
-                            control("minus", "Decrease spin") { changeSpin(-0.25) }
-                            Text("Spin " + String(spin)).font(.system(size: 14, weight: .semibold))
-                            control("plus", "Increase spin") { changeSpin(0.25) }
-                            control(paused ? "play.fill" : "pause.fill", paused ? "Play" : "Pause") {
-                                paused.toggle()
-                                scene.attractors?.paused = paused
-                            }
-                        }
-                        .foregroundColor(.white)
-                        .padding(6)
-                        .background(RoundedRectangle(cornerRadius: 20).fill(Color(red: 0.10, green: 0.10, blue: 0.14).opacity(0.94)))
-                        .padding(.bottom, 16)
-                    }
-                } else if scene.demo == "terrain" {
-                    #if os(WASI)
-                    orbitSurface(size: .zero)
-                    #else
-                    GeometryReader { proxy in orbitSurface(size: proxy.size) }
-                        .ignoresSafeArea()
-                    #endif
-                } else if scene.interactive {
-                    surface
-                        .contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 2)
-                            .onChanged { v in scene.model?.orbit(x: Float(v.translation.width), y: Float(v.translation.height), ended: false) }
-                            .onEnded { v in scene.model?.orbit(x: Float(v.translation.width), y: Float(v.translation.height), ended: true) })
-                        .simultaneousGesture(MagnificationGesture()
-                            .onChanged { scene.model?.magnify(Float($0), ended: false) }
-                            .onEnded { scene.model?.magnify(Float($0), ended: true) })
-                    if scene.showsControls { controls }
-                } else {
-                    surface
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            if let failure {
+                Text(failure).padding()
+            } else if !canMountSurface {
+                Text("Three requires a Metal device.")
+            } else if scene.showModel && !loaded {
+                ZStack {
+                    Color(red: 0.88, green: 0.91, blue: 0.92).ignoresSafeArea()
+                    ProgressView("Loading scene…")
                 }
+            } else if scene.demo == "attractors" {
+                orbitSurface(size: .zero)
+                if scene.showsControls {
+                    HStack(spacing: 4) {
+                        control("arrow.counterclockwise", "Reset particles") { scene.attractors?.needsReset = true }
+                        control("minus", "Decrease spin") { changeSpin(-0.25) }
+                        Text("Spin " + String(spin)).font(.system(size: 14, weight: .semibold))
+                        control("plus", "Increase spin") { changeSpin(0.25) }
+                        control(paused ? "play.fill" : "pause.fill", paused ? "Play" : "Pause") {
+                            paused.toggle()
+                            scene.attractors?.paused = paused
+                        }
+                    }
+                    .foregroundColor(.white)
+                    .padding(6)
+                    .background(RoundedRectangle(cornerRadius: 20).fill(Color(red: 0.10, green: 0.10, blue: 0.14).opacity(0.94)))
+                    .padding(.bottom, 16)
+                }
+            } else if scene.demo == "terrain" {
+                #if os(WASI)
+                orbitSurface(size: .zero)
+                #else
+                GeometryReader { proxy in orbitSurface(size: proxy.size) }
+                    .ignoresSafeArea()
+                #endif
+            } else if scene.interactive {
+                orbitSurface(size: .zero)
+                if scene.showsControls { controls }
+            } else {
+                surface
             }
-            .onAppear { scene.load(page: nil) { loaded = true } }
-            .onOpenURL { scene.load(page: $0) { loaded = true } }
-            #if os(iOS) || os(macOS)
-            .shireworks()
-            #endif
         }
-        #if os(macOS)
-        .commands { ShakeKitCommands() }
-        #endif
+        .overlay(alignment: .topLeading) {
+            if scene.showsPicker { ExamplePicker(current: scene.demo, choose: select) }
+        }
+        .onAppear { load(scene) }
+        .onOpenURL { url in
+            page = url
+            load(scene)
+        }
     }
 }
