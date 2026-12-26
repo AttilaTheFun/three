@@ -78,7 +78,7 @@ struct InteractiveDemo<Surface: View>: View {
             }
             .ignoresSafeArea()
             #endif
-            if scene.showsControls {
+            if scene.showsPicker {
                 if scene.demo == "attractors" {
                     ParticleControls(scene: scene)
                 } else {

@@ -327,6 +327,10 @@ func checkSite(root: String, url: String, output: String) throws {
     try expect(["← InstancedMesh", "func setMatrixAt", "preserve orientation"], at: "member")
     try visit("examples/index.html", expecting: ["Littlest Tokyo", "Textured cube", "10,000 instances",
                                                 "Lighting and blending", "Embedded GLB", "Pause"])
+    try choose("Terrain raycasting")
+    try expect(["nearest face at the center"], at: "terrain example")
+    try choose("Attractor particles")
+    try expect(["262,144 particles", "Spin 2.75"], at: "particle example")
     try choose("Textured cube")
     try expect(["procedural wood texture"], at: "cube example")
 
