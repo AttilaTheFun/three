@@ -134,6 +134,7 @@ public typealias SceneError = ThreeCore.SceneError
 public typealias MeshLambertMaterial = ThreeCore.MeshLambertMaterial
 public typealias AmbientLight = ThreeCore.AmbientLight
 public typealias DirectionalLight = ThreeCore.DirectionalLight
+public typealias DirectionalLightShadow = ThreeCore.DirectionalLightShadow
 public typealias Ray = ThreeCore.Ray
 public typealias Raycaster = ThreeCore.Raycaster
 public typealias Intersection = ThreeCore.Intersection

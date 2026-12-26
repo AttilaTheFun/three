@@ -221,7 +221,7 @@ public final class Renderer {
                 clip.x, clip.y, clip.z, clip.w, item.color, options,
                 inverse.x * sign, inverse.y * sign, inverse.z * sign,
                 SIMD4(lighting.ambient, item.lit ? 1 : 0),
-                SIMD4(lighting.first.direction, 0), SIMD4(lighting.first.irradiance, 0),
+                SIMD4(lighting.first.direction, item.side == .double ? 1 : 0), SIMD4(lighting.first.irradiance, 0),
                 SIMD4(lighting.second.direction, 0), SIMD4(lighting.second.irradiance, 0),
                 SIMD4(lighting.third.direction, 0), SIMD4(lighting.third.irradiance, 0),
                 item.model.x, item.model.y, item.model.z, item.model.w,
@@ -279,10 +279,10 @@ public final class Renderer {
         buffers = buffers.filter { geometryIDs.contains($0.key) }
         frame.streams = frame.streams.filter { geometryIDs.contains($0.key) }
         textures = textures.filter { textureKeys.contains($0.key) }
-        func drawGeometry(_ i: Int, _ geometry: Buffers, basic: Bool = false, on encoder: any MTLRenderCommandEncoder) {
+        func drawGeometry(_ i: Int, _ geometry: Buffers, side: Side, basic: Bool = false, on encoder: any MTLRenderCommandEncoder) {
             let item = packets[i]
             encoder.setFrontFacing(item.mirrored ? .clockwise : .counterClockwise)
-            switch item.side {
+            switch side {
             case .front: encoder.setCullMode(.back)
             case .back: encoder.setCullMode(.front)
             case .double: encoder.setCullMode(.none)
@@ -305,7 +305,7 @@ public final class Renderer {
                 guard let geometry = buffers[packets[i].geometryKey.id] else {
                     throw RenderError.commandFailed("Missing shadow caster")
                 }
-                drawGeometry(i, geometry, on: encoder)
+                drawGeometry(i, geometry, side: packets[i].shadowSide, on: encoder)
             }
         } else {
             frame.shadowMap = nil
@@ -334,7 +334,7 @@ public final class Renderer {
                 encoder.setFragmentSamplerState(samplers[item.occlusion?.sampling ?? TextureSampling()], index: 1)
                 encoder.setFragmentSamplerState(samplers[TextureSampling()], index: 2)
             }
-            drawGeometry(i, geometry, basic: key.basic, on: encoder)
+            drawGeometry(i, geometry, side: item.side, basic: key.basic, on: encoder)
         }
         pass.finish()
     }

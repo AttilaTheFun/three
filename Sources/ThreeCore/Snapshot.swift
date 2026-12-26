@@ -88,7 +88,7 @@ public struct DrawPacket: Sendable {
     public let surface: SIMD4<Float>
     public let emission: Vector3
     public let color: SIMD4<Float>
-    public let side: Side
+    public let side, shadowSide: Side
     public let alphaMode: AlphaMode
     public let depthWrite: Bool
     let depth: Float
@@ -119,6 +119,14 @@ public struct DrawPacket: Sendable {
         inverseWorld = lit || standard ? mesh.matrixWorld.invertedAffine() : nil
         color = SIMD4(material.color, material.opacity)
         side = material.side
+        if let override = material.shadowSide { shadowSide = override }
+        else {
+            switch material.side {
+            case .front: shadowSide = .back
+            case .back: shadowSide = .front
+            case .double: shadowSide = .double
+            }
+        }
         alphaMode = material.alphaMode
         depthWrite = material.depthWrite ?? (alphaMode != .blend)
         let batch = mesh as? InstancedMesh

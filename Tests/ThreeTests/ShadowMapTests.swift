@@ -60,4 +60,27 @@ import Three
     wall.receiveShadow = false
     try await render()
     #expect(renderer.drawCount == 1 && red(173) == 255)
+
+    // A double-sided receiver seen from behind must light its visible side.
+    // A single-sided plane casts from its opposite side until overridden.
+    func plane(_ radius: Float) throws -> Geometry {
+        let vertices = [Vertex([-radius, -radius, 0]), Vertex([radius, -radius, 0]),
+                        Vertex([radius, radius, 0]), Vertex([-radius, radius, 0])]
+        return Geometry(try GeometryData(vertices: vertices, indices: [0, 1, 2, 0, 2, 3]))
+    }
+    wall.receiveShadow = true
+    wall.geometry = try plane(1)
+    wall.material.side = .double
+    wall.position.z = 0
+    wall.rotation.y = .pi
+    caster.geometry = try plane(0.2)
+    try await render()
+    #expect(red(83) == 255 && red(173) == 255)
+    caster.material.shadowSide = .front
+    try await render()
+    #expect(red(83) == 255 && (187...189).contains(red(173)))
+    wall.castShadow = true
+    light.shadow.normalBias = 0.05
+    try await render()
+    #expect(red(83) == 255 && (187...189).contains(red(173)))
 }

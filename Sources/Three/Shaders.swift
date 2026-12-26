@@ -107,10 +107,11 @@ extension Renderer {
 
     fragment float4 shadowLambertFragment(Surface input [[stage_in]], constant Draw &draw [[buffer(1)]],
                                           texture2d<float> image [[texture(0)]], sampler linearSampler [[sampler(0)]],
-                                          depth2d<float> shadowMap [[texture(1)]]) {
+                                          bool facing [[front_facing]], depth2d<float> shadowMap [[texture(1)]]) {
         constexpr sampler cmp(coord::normalized, address::clamp_to_edge, filter::linear, compare_func::less_equal);
         float4 color = image.sample(linearSampler, input.uv) * draw.tint * input.color;
         float3 n = normalize(input.normal);
+        if (!facing && draw.lightDirection.w > 0.5) { n = -n; }
         float3 world = draw.eye.xyz - input.view + n * draw.shadowParams.y;
         float4 projected = draw.shadowClip * float4(world, 1.0);
         float2 uv = projected.xy * float2(0.5, -0.5) + float2(0.5);
@@ -265,6 +266,7 @@ extension Renderer {
             color = float4(scattered + reflected + emission, color.a);
         } else if (draw.ambient.w > 0.5) {
             float3 unitNormal = normalize(input.normal);
+            if (!facing && draw.lightDirection.w > 0.5) { unitNormal = -unitNormal; }
             float3 irradiance = lambert(unitNormal, float3(1.0), draw.ambient.rgb,
                                         draw.lightDirection.xyz, draw.lightColor.rgb, draw.direction2.xyz,
                                         draw.color2.rgb, draw.direction3.xyz, draw.color3.rgb);

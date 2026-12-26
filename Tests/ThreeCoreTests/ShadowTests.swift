@@ -57,3 +57,19 @@ import ThreeCore
     scene.add(other)
     #expect(throws: SceneError.invalidShadow) { try SceneSnapshot(scene, camera: camera) }
 }
+
+@Test @MainActor func shadowFaceSelection() throws {
+    let scene = Scene(), camera = OrthographicCamera()
+    let mesh = Mesh(geometry: BoxGeometry(), material: MeshLambertMaterial())
+    scene.add(mesh)
+    for (side, expected): (Side, Side) in [(.front, .back), (.back, .front), (.double, .double)] {
+        mesh.material.side = side
+        let frame = try SceneSnapshot(scene, camera: camera)
+        #expect(frame.packets[0].shadowSide == expected)
+    }
+    mesh.material.shadowSide = .front
+    let copy = mesh.material.clone()
+    #expect(copy.side == .double && copy.shadowSide == .front)
+    let frame = try SceneSnapshot(scene, camera: camera)
+    #expect(frame.packets[0].shadowSide == .front)
+}
