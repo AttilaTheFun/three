@@ -1,0 +1,78 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Export the r188 daylight environment</title>
+<script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
+<script type="module">
+import * as T from "three";
+import { Sky } from "./objects/Sky.js";
+
+// Bake the static sky once, with the example's parameters. This page is not
+// shipped with the app. The gallery loads only the six filtered cube levels.
+const renderer = new T.WebGLRenderer();
+const sky = new Sky();
+sky.scale.setScalar(10000);
+const u = sky.material.uniforms;
+u.mieCoefficient.value = 0;
+u.rayleigh.value = 3;
+u.mieDirectionalG.value = 0.7;
+u.cloudElevation.value = 1;
+u.sunPosition.value.set(-0.8, 0.19, 0.56);
+const background = location.hash === "#background";
+const resolution = background ? 1024 : 256;
+const target = background
+  ? new T.WebGLCubeRenderTarget(resolution, {type:T.HalfFloatType})
+  : new T.PMREMGenerator(renderer).fromScene(sky);
+if (background) new T.CubeCamera(1, 20000, target).update(renderer, sky);
+const gl = renderer.getContext();
+const handle = renderer.properties.get(target.texture).__webglTexture;
+const width = resolution * 3;
+const atlas = background ? new Uint8ClampedArray(width * resolution * 2 * 4) : new Float16Array(768 * 1008 * 4);
+let top = 0;
+gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+for (let level = 0; level <= (background ? 0 : 5); ++level) {
+  const size = resolution >> level;
+  for (let face = 0; face < 6; ++face) {
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, handle, level);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error("Incomplete cube face");
+    const pixels = new Float32Array(size * size * 4);
+    gl.readPixels(0, 0, size, size, gl.RGBA, gl.FLOAT, pixels);
+    if (gl.getError() !== gl.NO_ERROR) throw Error("Cube read failed");
+    for (let y = 0; y < size; ++y) {
+      const dest = ((top + Math.floor(face / 3) * size + y) * width + face % 3 * size) * 4;
+      const row = pixels.subarray(y * size * 4, (y + 1) * size * 4);
+      if (background) {
+        for (let i = 0; i < row.length; ++i) {
+          atlas[dest+i] = i % 4 === 3 ? 255 : Math.log2(1 + row[i]) * 85;
+        }
+      } else atlas.set(row, dest);
+    }
+  }
+  top += 2 * size;
+}
+// Store the low and high bytes of the three half-float channels in separate
+// PNG planes. The alpha channel is implicit. This keeps lighting lossless.
+const height = background ? resolution * 2 : 1008;
+let rgba = atlas;
+if (!background) {
+  rgba = new Uint8ClampedArray(width * height * 8);
+  const bits = new Uint16Array(atlas.buffer);
+  const planeSize = width * height * 4;
+  for (let i = 0; i < planeSize; ++i) {
+    rgba[i] = i % 4 === 3 ? 255 : bits[i] & 255;
+    rgba[planeSize+i] = i % 4 === 3 ? 255 : bits[i] >> 8;
+  }
+}
+const canvas = document.createElement("canvas");
+canvas.width = width;
+canvas.height = background ? height : 2 * height;
+canvas.getContext("2d").putImageData(new ImageData(rgba, width), 0, 0);
+const png = await new Promise(resolve => canvas.toBlob(resolve));
+const bytes = new Uint8Array(await png.arrayBuffer());
+window.skyBytes = bytes.toBase64();
+const link = document.createElement("a");
+link.textContent = "Save the prefiltered sky";
+link.href = URL.createObjectURL(new Blob([bytes]));
+link.download = background ? "Sky.png" : "Daylight.png";
+document.body.appendChild(link);
+document.body.style.backgroundColor = "#40709e";
+</script>

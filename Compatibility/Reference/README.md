@@ -1,4 +1,6 @@
-# Cube reference
+# Reference captures
+
+## Cube
 
 These are test inputs. The gallery and library never load JavaScript from Three.js.
 The two initial PNGs in `Fixtures/Cube` were captured with Chrome 157 on Linux arm64 using SwiftShader WebGL, at 512 × 512 CSS and physical pixels. The reference page builds its geometry, projection, materials and transforms with Three.js r188. The exact example parameters and deviations are in `Fixtures/Cube/scene.json`.
@@ -6,3 +8,11 @@ The two initial PNGs in `Fixtures/Cube` were captured with Chrome 157 on Linux a
 To inspect the reference, copy `index.html` to an empty temporary directory. Put the two modules from `build/` at [the pinned commit](https://github.com/mrdoob/three.js/tree/ef8cc6431ec0caea30aa9326dcf5d55d83f77391/build) beside it and verify them with `sha256sum -c` using this directory’s `SHA256SUMS`. Serve the temporary directory over HTTP, then open `/?ISO_THREE_TIME=0` and `/?ISO_THREE_TIME=1` at scale 1. Compare proposed new images in a separate review. CI only reads the checked-in images.
 
 The reference adapts the [MIT-licensed Three.js example](../../ThirdParty/Three.js-LICENSE). The crate pattern is original to Three.
+
+## Littlest Tokyo
+
+Run `swift Tools/PrepareTokyo.swift` at the repository root to fetch the pinned model, unpack its Draco geometry in a temporary directory and verify both hashes against the manifest and bundled copy. The tool uses Node 22, npx, glTF Transform CLI 4.5.1 and shasum. You can also pass the path to a local copy of LittlestTokyo.glb. See [Glen Fox’s model credit](../../ThirdParty/LittlestTokyo.md).
+
+Use the same temporary server and two pinned modules. Copy the repository's prepared Tokyo.glb, tokyo.html and sky.html into its root. From the pinned Three.js examples/jsm tree place loaders/GLTFLoader.js, objects/Sky.js, utils/BufferGeometryUtils.js and utils/SkeletonUtils.js under their respective subdirectories. Check the hashes in Tokyo-SHA256SUMS. Open tokyo.html with the time parameters above.
+
+The original example uses a static Sky filtered by PMREMGenerator. Open sky.html in Chrome with WebGL2 to export the six filtered cube levels as Daylight.png. The upper and lower halves hold the low and high bytes of each half-float RGB channel respectively. Open sky.html#background for Sky.png, a separate 3 × 2 cube atlas with 1024 pixels per edge and logarithmic radiance. The app samples the prepared illumination and sky in Metal. JavaScript reference pages and the upstream Three.js renderer are excluded from the app. The environment is derived from Three.js under its [MIT license](../../ThirdParty/Three.js-LICENSE).

@@ -1,0 +1,36 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Tokyo reference · Three.js r188</title>
+<style>body { margin:0; background:#000 } canvas { display:block }</style>
+<script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
+<script type="module">
+import * as T from "three";
+import { Sky } from "./objects/Sky.js";
+import { GLTFLoader } from "./loaders/GLTFLoader.js";
+
+const scene = new T.Scene(), sky = new Sky();
+sky.scale.setScalar(10000);
+scene.add(sky);
+const u = sky.material.uniforms;
+u.mieCoefficient.value = 0;
+u.rayleigh.value = 3;
+u.mieDirectionalG.value = 0.7;
+u.cloudElevation.value = 1;
+u.sunPosition.value.set(-0.8, 0.19, 0.56);
+const renderer = new T.WebGLRenderer({ preserveDrawingBuffer: true });
+renderer.setSize(512,512);
+renderer.toneMapping = T.ACESFilmicToneMapping;
+scene.environment = new T.PMREMGenerator(renderer).fromScene(sky).texture;
+const camera = new T.PerspectiveCamera(40,1,1,100);
+camera.position.set(5,2,8);
+camera.lookAt(0,0.7,0);
+const asset = await new GLTFLoader().loadAsync("./Tokyo.glb");
+scene.add(asset.scene);
+asset.scene.position.set(1,1,0);
+asset.scene.scale.setScalar(0.01);
+const mixer = new T.AnimationMixer(asset.scene);
+mixer.clipAction(asset.animations[0]).play();
+mixer.setTime(Number(new URLSearchParams(location.search).get("ISO_THREE_TIME")));
+renderer.render(scene,camera);
+document.body.appendChild(renderer.domElement);
+</script>
