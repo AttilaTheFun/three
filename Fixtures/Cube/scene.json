@@ -1,0 +1,20 @@
+{
+  "example": "examples/webgl_geometry_cube.html",
+  "upstreamCommit": "ef8cc6431ec0caea30aa9326dcf5d55d83f77391",
+  "reference": "Compatibility/Reference/index.html",
+  "source": "Examples/Gallery/Sources/Gallery/CubeDemo.swift",
+  "assets": [{"name": "diagnostic crate", "author": "Three contributors", "license": "Apache-2.0", "generatedBy": "CubeDemo.crate()"}],
+  "viewport": [512, 512],
+  "scale": 1,
+  "sampleCount": 1,
+  "toneMapping": "none",
+  "camera": {"position": [0, 0, 2], "verticalFov": 70, "near": 0.1, "far": 100},
+  "seed": 0,
+  "captureTimes": [0, 1],
+  "centerRGB": [[210, 142, 75], [139, 74, 38]],
+  "expectedDifferences": [
+    "Original asymmetric crate pattern replaces crate.gif for orientation checks.",
+    "Absolute seconds at 60 reference frames per second replace per-frame increments.",
+    "Both renderers use bilinear filtering without mipmaps or MSAA for these fixtures."
+  ]
+}

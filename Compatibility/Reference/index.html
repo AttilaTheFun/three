@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Three.js r188 test reference</title>
+<style>body { margin: 0 } canvas { display: block }</style>
+<script type="module">
+import * as THREE from "./three.module.js";
+if (THREE.REVISION !== "188") throw new Error("Wrong Three.js revision");
+const renderer = new THREE.WebGLRenderer({antialias: false, preserveDrawingBuffer: true});
+renderer.setSize(512, 512);
+renderer.setPixelRatio(1);
+document.body.appendChild(renderer.domElement);
+const time = Number(new URLSearchParams(location.search).get("ISO_THREE_TIME"));
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 100);
+camera.position.z = 2;
+
+// Same diagnostic fixture as CubeDemo.swift. DataTexture stores the first
+// uploaded row at v=0. Reverse once to match a top-left-origin image.
+const pixels = new Uint8Array(128 * 128 * 4);
+for (let y = 0; y < 128; ++y) {
+    for (let x = 0; x < 128; ++x) {
+        const edge = Math.min(x, y, 127 - x, 127 - y);
+        const brace = Math.abs(x - y);
+        const grain = (x * 37 + y * 7 + (x * y) % 13) % 18;
+        let rgb = [137 + grain, 72 + grain, 36 + grain];
+        if (edge < 2 || edge === 13 || brace === 7 || (edge > 13 && brace > 7 && x % 25 < 2))
+            rgb = [75, 33, 17];
+        else if (edge < 13 || brace < 7) rgb = [202 + grain, 134 + grain, 67 + grain];
+        if (x >= 17 && x < 35 && y >= 17 && y < 35) rgb = [248, 62, 30];
+        if (x >= 93 && x < 111 && y >= 17 && y < 35) rgb = [33, 180, 232];
+        if (x >= 17 && x < 35 && y >= 93 && y < 111) rgb = [250, 217, 52];
+        pixels.set([...rgb, 255], 4 * ((127 - y) * 128 + x));
+    }
+}
+const map = new THREE.DataTexture(pixels, 128, 128);
+map.colorSpace = THREE.SRGBColorSpace;
+map.minFilter = map.magFilter = THREE.LinearFilter;
+map.needsUpdate = true;
+const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({map}));
+mesh.rotation.set(time * 0.3, time * 0.6, 0);
+scene.add(mesh);
+renderer.render(scene, camera);
+</script>
