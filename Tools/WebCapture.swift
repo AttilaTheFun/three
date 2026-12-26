@@ -33,7 +33,30 @@ func request(_ path: String, _ body: [String: Any]? = nil, delete: Bool = false)
     return value
 }
 
-func capture(url: String, output: String) throws {
+struct Fixture: Decodable {
+    let captureTimes: [Int]
+    let centerRGB: [[UInt8]]
+}
+
+func compare(_ actual: Data, output: String, baseline: String) throws {
+    let expected = try run("/usr/bin/convert", [baseline, "-alpha", "off", "-depth", "8", "rgb:-"])
+    guard expected.count == actual.count else { throw CaptureError.invalidResponse("Reference dimensions") }
+    var beyond = 0
+    for offset in stride(from: 0, to: actual.count, by: 3) {
+        for i in offset..<(offset + 3) where abs(Int(expected[i]) - Int(actual[i])) > 3 {
+            beyond += 1
+            break
+        }
+    }
+    print("\(baseline) — \(beyond) pixels outside 3/255")
+    if beyond * 200 > actual.count / 3 {
+        _ = try run("/usr/bin/convert", [baseline, output, "-compose", "difference", "-composite", output + ".diff.png"])
+        _ = try run("/usr/bin/convert", [baseline, output + ".expected.png"])
+        throw CaptureError.invalidResponse("More than 0.5% of pixels differed")
+    }
+}
+
+func capture(url: String, output: String, reference: String? = nil, center: [UInt8] = []) throws {
     let driver = Process()
     driver.executableURL = URL(fileURLWithPath: "/opt/chromedriver/chromedriver")
     driver.arguments = ["--port=9515"]
@@ -81,7 +104,12 @@ func capture(url: String, output: String) throws {
         }
         let clear = pixel(0, 0), near = pixel(256, 256), far = pixel(341, 256)
         print("Clear \(clear), near \(near), far \(far)")
-        if clear == [0, 0, 255], near == [55, 0, 0], far == [0, 255, 0] { return }
+        if let reference {
+            if near == center {
+                try compare(samples, output: output, baseline: reference)
+                return
+            }
+        } else if clear == [0, 0, 255], near == [55, 0, 0], far == [0, 255, 0] { return }
     }
     throw CaptureError.timedOut
 }
@@ -103,7 +131,14 @@ func checkGallery() throws {
     for _ in 0..<50 {
         if !server.isRunning { throw CaptureError.process("Gallery server") }
         if (try? run("/usr/bin/curl", ["-fsI", url])) != nil {
-            try capture(url: url, output: CommandLine.arguments[3])
+            try capture(url: url + "?ISO_THREE_DEMO=probe", output: CommandLine.arguments[3])
+            let metadata = try Data(contentsOf: URL(fileURLWithPath: "Fixtures/Cube/scene.json"))
+            let cube = try JSONDecoder().decode(Fixture.self, from: metadata)
+            for (i, time) in cube.captureTimes.enumerated() {
+                try capture(url: url + "?ISO_THREE_DEMO=cube&ISO_THREE_TIME=\(time)",
+                            output: CommandLine.arguments[3] + ".cube-\(time).png",
+                            reference: "Fixtures/Cube/\(time).png", center: cube.centerRGB[i])
+            }
             return
         }
         Thread.sleep(forTimeInterval: 0.1)

@@ -1,0 +1,100 @@
+[
+  {
+    "upstream": "src/math/Matrix4.js",
+    "swift": "Matrix4",
+    "status": "partial",
+    "differences": ["Float column vectors", "Metal depth interval [0, 1]", "Affine inverse returns nil for singular transforms"],
+    "tests": ["projectionDepth", "parentTransformAppliesLast", "invertedTransform"]
+  },
+  {
+    "upstream": "src/math/Euler.js",
+    "swift": "Euler",
+    "status": "partial",
+    "differences": ["Value type with writeback and typed order"],
+    "tests": ["eulerWriteback", "rotationsRoundTrip"]
+  },
+  {
+    "upstream": "src/math/Quaternion.js",
+    "swift": "Quaternion",
+    "status": "partial",
+    "differences": ["Value type with writeback"],
+    "tests": ["eulerWriteback", "rotationsRoundTrip"]
+  },
+  {
+    "upstream": "src/core/Object3D.js",
+    "swift": "Object3D",
+    "status": "partial",
+    "differences": ["Main actor authoring", "Weak parent", "add returns false on a cycle"],
+    "tests": ["hierarchyAndWriteback", "eulerWriteback"]
+  },
+  {
+    "upstream": "src/scenes/Scene.js",
+    "swift": "Scene",
+    "status": "partial",
+    "differences": ["Lighting and background are limited to the renderer capabilities"],
+    "tests": ["sharedAssetSnapshots"]
+  },
+  {
+    "upstream": "src/objects/Group.js",
+    "swift": "Group",
+    "status": "partial",
+    "differences": ["No inherited render order yet"],
+    "tests": ["hierarchyAndWriteback"]
+  },
+  {
+    "upstream": "src/cameras/PerspectiveCamera.js",
+    "swift": "PerspectiveCamera",
+    "status": "partial",
+    "differences": ["Projection automatically refreshes", "No film offset"],
+    "tests": ["projectionInvalidates", "texturedMeshAndCache"]
+  },
+  {
+    "upstream": "src/cameras/OrthographicCamera.js",
+    "swift": "OrthographicCamera",
+    "status": "partial",
+    "differences": ["Projection automatically refreshes", "No view offset"],
+    "tests": ["projectionInvalidates"]
+  },
+  {
+    "upstream": "src/core/BufferGeometry.js",
+    "swift": "BufferGeometry<Record>",
+    "status": "partial",
+    "differences": ["Typed builder to packed position, normal and two UV sets", "UInt32 triangle indices"],
+    "tests": ["boxLayoutAndWinding", "invalidGeometry"]
+  },
+  {
+    "upstream": "src/geometries/BoxGeometry.js",
+    "swift": "BoxGeometry",
+    "status": "partial",
+    "differences": ["One segment per axis", "Single draw group"],
+    "tests": ["boxLayoutAndWinding", "texturedMeshAndCache"]
+  },
+  {
+    "upstream": "src/objects/Mesh.js",
+    "swift": "Mesh",
+    "status": "partial",
+    "differences": ["One material per mesh"],
+    "tests": ["sharedAssetSnapshots", "cullingAndBlending"]
+  },
+  {
+    "upstream": "src/materials/MeshBasicMaterial.js",
+    "swift": "MeshBasicMaterial",
+    "status": "partial",
+    "differences": ["Linear tint", "Typed AlphaMode", "No wireframe"],
+    "tests": ["cullingAndBlending", "texturedMeshAndCache"]
+  },
+  {
+    "upstream": "src/textures/Texture.js",
+    "swift": "Texture",
+    "status": "partial",
+    "differences": ["RGBA8 CPU bytes", "sRGB by default", "Linear filtering without mipmaps"],
+    "tests": ["sharedAssetSnapshots", "texturedMeshAndCache"]
+  },
+  {
+    "upstream": "src/renderers/WebGLRenderer.js",
+    "swift": "Renderer",
+    "status": "partial",
+    "differences": ["Classic Metal forward rendering", "Frame target supplied by host", "At most three interactive frames in flight"],
+    "tests": ["renderProbe", "texturedMeshAndCache", "frameLifecycle"]
+  }
+]

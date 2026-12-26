@@ -25,7 +25,7 @@
         };
         A00000000000000000000003 = {
             isa = PBXGroup;
-            children = (A00000000000000000000006, A00000000000000000000007, A00000000000000000000004);
+            children = (A00000000000000000000015, A00000000000000000000009, A00000000000000000000006, A00000000000000000000007, A00000000000000000000004);
             sourceTree = "<group>";
         };
         A00000000000000000000004 = {
@@ -46,6 +46,10 @@
             productReference = A00000000000000000000008;
             productType = "com.apple.product-type.application";
         };
+        A00000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Gallery/CubeDemo.swift; sourceTree = "<group>"; };
+        A00000000000000000000044 = {isa = PBXBuildFile; fileRef = A00000000000000000000009; };
+        A00000000000000000000015 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Gallery/AppleCapture.swift; sourceTree = "<group>"; };
+        A00000000000000000000045 = {isa = PBXBuildFile; fileRef = A00000000000000000000015; };
         A00000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Gallery/Gallery.swift; sourceTree = "<group>"; };
         A00000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Gallery.xcconfig; sourceTree = "<group>"; };
         A00000000000000000000008 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Three.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -71,7 +75,7 @@
         A00000000000000000000030 = {
             isa = PBXSourcesBuildPhase;
             buildActionMask = 2147483647;
-            files = (A00000000000000000000040);
+            files = (A00000000000000000000045, A00000000000000000000040, A00000000000000000000044);
             runOnlyForDeploymentPostprocessing = 0;
         };
         A00000000000000000000031 = {

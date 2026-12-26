@@ -89,3 +89,27 @@ struct RenderPass: ~Copyable {
     consuming func finish() { /* deinit ends the pass */ }
     deinit { encoder.endEncoding() }
 }
+
+public typealias Vector3 = ThreeCore.Vector3
+public typealias Euler = ThreeCore.Euler
+public typealias Quaternion = ThreeCore.Quaternion
+public typealias Object3D = ThreeCore.Object3D
+public typealias Group = ThreeCore.Group
+public typealias Scene = ThreeCore.Scene
+public typealias Camera = ThreeCore.Camera
+public typealias PerspectiveCamera = ThreeCore.PerspectiveCamera
+public typealias OrthographicCamera = ThreeCore.OrthographicCamera
+public typealias Geometry = ThreeCore.Geometry
+public typealias GeometryData = ThreeCore.GeometryData
+public typealias Vertex = ThreeCore.Vertex
+public typealias BoxGeometry = ThreeCore.BoxGeometry
+public typealias BufferGeometry<Record> = ThreeCore.BufferGeometry<Record>
+public typealias Mesh = ThreeCore.Mesh
+public typealias Texture = ThreeCore.Texture
+public typealias Material = ThreeCore.Material
+public typealias MeshBasicMaterial = ThreeCore.MeshBasicMaterial
+public typealias AlphaMode = ThreeCore.AlphaMode
+public typealias Side = ThreeCore.Side
+public typealias ColorSpace = ThreeCore.ColorSpace
+public typealias AssetError = ThreeCore.AssetError
+public typealias SceneError = ThreeCore.SceneError

@@ -8,3 +8,9 @@ for entry in ["probeVertex", "probeFragment"] {
     _ = try translator.translate(entryPoint: entry, to: .wgsl)
     print("Translated \(entry) to WGSL")
 }
+
+let mesh = try MSLTranslator(source: Renderer.shader)
+for entry in ["meshVertex", "meshFragment"] {
+    _ = try mesh.translate(entryPoint: entry, to: .wgsl)
+    print("Translated \(entry) to WGSL")
+}
