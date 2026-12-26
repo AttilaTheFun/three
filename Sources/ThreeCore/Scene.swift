@@ -162,3 +162,17 @@ public final class OrthographicCamera: Camera {
         return .orthographic(left: x - dx, right: x + dx, bottom: y - dy, top: y + dy, near: near, far: far)
     }
 }
+
+extension Camera {
+    /// Aim the camera's local -Z axis at a world-space point.
+    public func lookAt(_ target: Vector3, up: Vector3 = [0, 1, 0]) {
+        updateMatrixWorld()
+        let transform = parent?.matrixWorld.invertedAffine() ?? Matrix4()
+        let z = normalized((transform * SIMD4(matrixWorld.w.xyz - target, 0)).xyz)
+        guard z != .zero else { return }
+        var x = normalized(cross((transform * SIMD4(up, 0)).xyz, z))
+        if x == .zero { x = normalized(cross(abs(z.x) > 0.9 ? [0, 1, 0] : [1, 0, 0], z)) }
+        let y = cross(z, x)
+        quaternion = Quaternion(rotationMatrix: Matrix4(SIMD4(x, 0), SIMD4(y, 0), SIMD4(z, 0)))
+    }
+}

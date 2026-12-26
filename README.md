@@ -10,6 +10,8 @@ On Linux with clang and Bazelisk, run `bazel run //Examples/Gallery:web`. Open t
 
 The [cube example](Examples/Gallery/Sources/Gallery/CubeDemo.swift) uses the same scene, shaders and draws in both builds. The host supplies a monotonic clock and the frame's attachments. The colored corner marks make texture orientation visible.
 
+Set `ISO_THREE_DEMO=instances` to run [dynamic instancing](Fixtures/Instances/README.md) or `ISO_THREE_DEMO=lighting` for the orthographic transparency test.
+
 ## Draw a scene
 
 ```swift
@@ -44,7 +46,8 @@ Reuse a renderer on one device. Import `ThreeIsomer` to construct `try RenderTar
 | Cameras | Perspective with vertical FOV in degrees, orthographic, automatic projection updates |
 | Geometry | Indexed triangles, box or typed vertices, explicit 40-byte GPU layout |
 | Materials | Textured basic and Lambert diffuse, alpha masking, object-level back-to-front blending |
-| Lighting | Ambient and one directional light, linear RGB |
+| Lighting | Ambient and up to three directional lights, linear RGB |
+| Instances | Indexed batches with per-instance color, transforms and picking |
 | Picking | Raycaster from normalized screen coordinates, optional recursive traversal |
 | Depth | Single sample, depth32Float, less-equal test, mirrored winding |
 | Hosts | Apple SwiftPM, Wasm through Bazel and Isomer 0.78.1 |

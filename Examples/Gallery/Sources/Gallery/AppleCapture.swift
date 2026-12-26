@@ -8,6 +8,41 @@ import Three
 /// Proof captures are offscreen to exclude display scaling and window chrome.
 @MainActor
 enum AppleCapture {
+    static func benchmark(at directory: String, queue: any MTLCommandQueue) async throws {
+        let url = URL(fileURLWithPath: directory).appendingPathComponent("benchmark.txt")
+        var report = "\(queue.device.name) • 512×512 RGBA8 • 10 warmup, 60 measured\n"
+        for count in [1000, 10000] {
+            let renderer = try Renderer(device: queue.device)
+            let demo = try InstancesDemo(count: count)
+            let target = try RenderTarget.offscreen(queue: queue, width: 512, height: 512)
+            var gpu = [Double](), cpu = [Double]()
+            for frame in 0..<70 {
+                let start = ProcessInfo.processInfo.systemUptime
+                try demo.update(time: Double(frame) / 60, width: 512, height: 512)
+                let seconds: Double? = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Double?, any Error>) in
+                    renderer.onFrameComplete = { result in
+                        continuation.resume(with: result.mapError { $0 as Error })
+                    }
+                    do {
+                        guard try renderer.render(demo.scene, camera: demo.camera, into: target) else {
+                            throw RenderError.commandFailed("Unexpected dropped benchmark frame")
+                        }
+                        let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
+                        if frame >= 10 { cpu.append(elapsed) }
+                    } catch { continuation.resume(throwing: error) }
+                }
+                if frame >= 10, let seconds { gpu.append(seconds * 1000) }
+            }
+            func metrics(_ timings: [Double]) -> String {
+                guard timings.count == 60 else { return "unavailable" }
+                let sorted = timings.sorted()
+                return "median \((sorted[29] + sorted[30]) / 2) ms, p95 \(sorted[56]) ms"
+            }
+            report += "\(count) CPU \(metrics(cpu)), GPU \(metrics(gpu)), draws \(renderer.drawCount), static uploads \(renderer.uploadedBytes), transient \(renderer.transientBytes), allocations \(renderer.transientAllocations)\n"
+        }
+        try report.write(to: url, atomically: true, encoding: .utf8)
+    }
+
     static func cube(at directory: String, queue: any MTLCommandQueue) async throws {
         let folder = directory == "Documents"
             ? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]

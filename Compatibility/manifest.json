@@ -70,6 +70,20 @@
     "tests": ["boxLayoutAndWinding", "texturedMeshAndCache"]
   },
   {
+    "upstream": "src/objects/InstancedMesh.js",
+    "swift": "InstancedMesh",
+    "status": "partial",
+    "differences": ["Fixed count", "Positive determinants only", "Automatic instance bounds and upload"],
+    "tests": ["instanceSnapshots", "WebCapture/instances"]
+  },
+  {
+    "upstream": "src/cameras/Camera.js",
+    "swift": "Camera.lookAt",
+    "status": "partial",
+    "differences": ["Up vector supplied as an argument"],
+    "tests": ["aimingCamera"]
+  },
+  {
     "upstream": "src/objects/Mesh.js",
     "swift": "Mesh",
     "status": "partial",
@@ -122,7 +136,7 @@
     "upstream": "src/lights/DirectionalLight.js",
     "swift": "DirectionalLight",
     "status": "partial",
-    "differences": ["One visible directional light", "No shadows"],
+    "differences": ["Up to three visible directional lights", "No shadows"],
     "tests": ["lightSnapshot", "overlappingTransparency"]
   },
   {

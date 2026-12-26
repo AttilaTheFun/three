@@ -7,6 +7,7 @@ public final class Renderer {
     private let slots = FramePool()
     private let library: any MTLLibrary
     private let sampler: any MTLSamplerState
+    private let identity: any MTLBuffer
     private let white: any MTLTexture
 
     private struct PipelineKey: Hashable {
@@ -21,6 +22,7 @@ public final class Renderer {
 
     private final class Frame {
         var depth: (any MTLTexture)?
+        var instances: [Int: any MTLBuffer] = [:]
         var uniforms: (any MTLBuffer)?
     }
 
@@ -30,11 +32,21 @@ public final class Renderer {
     private var buffers: [AssetKey: Buffers] = [:]
     private var textures: [AssetKey: any MTLTexture] = [:]
     public var pipelineCount: Int { pipelines.count }
+    /// Called after retiring a submitted frame. A backend may omit GPU times.
+    public var onFrameComplete: (@MainActor @Sendable (Result<Double?, RenderError>) -> Void)?
+    public private(set) var transientBytes = 0
+    public private(set) var transientAllocations = 0
     public private(set) var drawCount = 0
     public private(set) var uploadedBytes = 0
 
     public init(device: any MTLDevice) throws {
         self.device = device
+        let unit = Matrix4()
+        let record = [unit.x, unit.y, unit.z, unit.w, SIMD4<Float>(repeating: 1)]
+        guard let identity = record.withUnsafeBytes({ bytes in
+            device.makeBuffer(bytes: bytes.baseAddress!, length: bytes.count, options: [])
+        }) else { throw RenderError.unsupported("Instance buffer", device: device.name) }
+        self.identity = identity
         library = try device.makeLibrary(source: Self.shader, options: nil)
         let descriptor = MTLSamplerDescriptor()
         descriptor.minFilter = .linear
@@ -68,10 +80,18 @@ public final class Renderer {
         let snapshot = try SceneSnapshot(scene, camera: camera)
         try draw(snapshot.prepared(), lighting: snapshot.lighting, into: target, command: command, frame: frames[lease.slot])
         if let drawable = target.drawable { command.present(drawable) }
+        let callback = onFrameComplete
         lease.submit { retire in
-            command.addCompletedHandler { _ in
+            command.addCompletedHandler { buffer in
                 withExtendedLifetime(snapshot) {}
-                Task { @MainActor in retire() }
+                let duration = buffer.gpuEndTime - buffer.gpuStartTime
+                let result: Result<Double?, RenderError> = buffer.status == .completed
+                    ? .success(duration > 0 ? duration : nil)
+                    : .failure(.commandFailed("Metal command buffer failed on " + buffer.device.name))
+                Task { @MainActor in
+                    retire()
+                    callback?(result)
+                }
             }
             command.commit()
         }
@@ -92,8 +112,8 @@ public final class Renderer {
               let format = target.pass.colorAttachments[0].texture?.pixelFormat else {
             throw RenderError.invalidTarget("Renderer and target must share a device")
         }
-        if lighting.directionalCount > 1 && packets.contains(where: \.lit) {
-            throw RenderError.unsupported("Multiple directional lights", device: device.name)
+        if lighting.directionalCount > 3 && packets.contains(where: \.lit) {
+            throw RenderError.unsupported("More than three directional lights", device: device.name)
         }
         drawCount = 0
         uploadedBytes = 0
@@ -101,7 +121,10 @@ public final class Renderer {
         let manualTransfer = format == .rgba8Unorm || format == .bgra8Unorm
         guard packets.count <= Int.max / 256 else { throw AssetError.sizeOverflow }
         let size = max(1, packets.count) * 256
+        transientBytes = size
+        transientAllocations = 0
         if (frame.uniforms?.length ?? 0) < size {
+            transientAllocations += 1
             frame.uniforms = device.makeBuffer(length: size, options: .storageModeShared)
         }
         guard let uniforms = frame.uniforms else {
@@ -124,10 +147,26 @@ public final class Renderer {
                 clip.x, clip.y, clip.z, clip.w, item.color, options,
                 inverse.x * sign, inverse.y * sign, inverse.z * sign,
                 SIMD4(lighting.ambient, item.lit ? 1 : 0),
-                SIMD4(lighting.direction, 0), SIMD4(lighting.irradiance, 0),
+                SIMD4(lighting.first.direction, 0), SIMD4(lighting.first.irradiance, 0),
+                SIMD4(lighting.second.direction, 0), SIMD4(lighting.second.irradiance, 0),
+                SIMD4(lighting.third.direction, 0), SIMD4(lighting.third.irradiance, 0),
             ]
             data.withUnsafeBytes { bytes in
                 memory.advanced(by: i * 256).copyMemory(from: bytes.baseAddress!, byteCount: bytes.count)
+            }
+            if let instances = item.instances {
+                let bytes = instances.count * 16
+                if (frame.instances[i]?.length ?? 0) < bytes {
+                    frame.instances[i] = device.makeBuffer(length: bytes, options: .storageModeShared)
+                    transientAllocations += 1
+                }
+                guard let buffer = frame.instances[i] else {
+                    throw RenderError.unsupported("Instance records", device: device.name)
+                }
+                instances.withUnsafeBytes {
+                    buffer.contents().copyMemory(from: $0.baseAddress!, byteCount: bytes)
+                }
+                transientBytes += bytes
             }
             geometryKeys.insert(item.geometryKey)
             if buffers[item.geometryKey] == nil {
@@ -163,11 +202,13 @@ public final class Renderer {
             }
             encoder.setVertexBuffer(geometry.vertices, offset: 0, index: 0)
             encoder.setVertexBuffer(uniforms, offset: i * 256, index: 1)
+            encoder.setVertexBuffer(item.instances == nil ? identity : frame.instances[i], offset: 0, index: 2)
             encoder.setFragmentBuffer(uniforms, offset: i * 256, index: 1)
             encoder.setFragmentTexture(item.texture.flatMap { textures[$0.key] } ?? white, index: 0)
             encoder.setFragmentSamplerState(sampler, index: 0)
             encoder.drawIndexedPrimitives(type: .triangle, indexCount: item.geometry.indices.count,
-                indexType: .uint32, indexBuffer: geometry.indices, indexBufferOffset: 0)
+                indexType: .uint32, indexBuffer: geometry.indices, indexBufferOffset: 0,
+                instanceCount: item.instances.map { $0.count / 5 } ?? 1)
             drawCount += 1
         }
         pass.finish()

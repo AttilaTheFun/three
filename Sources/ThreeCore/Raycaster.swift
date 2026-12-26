@@ -10,6 +10,7 @@ public struct Ray: Sendable {
 @MainActor
 public struct Intersection {
     public let object: Mesh
+    public let instanceId: Int?
     public let faceIndex: Int
     public let distance: Float
     public let point: Vector3
@@ -46,7 +47,13 @@ public final class Raycaster {
         object.updateMatrixWorld()
         var hits: [Intersection] = []
         func visit(_ node: Object3D) {
-            if let mesh = node as? Mesh { intersect(mesh, hits: &hits) }
+            if let batch = node as? InstancedMesh {
+                for index in 0..<batch.count {
+                    intersect(batch, world: batch.matrixWorld * batch.getMatrixAt(index), instance: index, hits: &hits)
+                }
+            } else if let mesh = node as? Mesh {
+                intersect(mesh, world: mesh.matrixWorld, instance: nil, hits: &hits)
+            }
             if recursive { for child in node.children { visit(child) } }
         }
         visit(object)
@@ -54,13 +61,31 @@ public final class Raycaster {
         return hits
     }
 
-    private func intersect(_ mesh: Mesh, hits: inout [Intersection]) {
-        guard let inverse = mesh.matrixWorld.invertedAffine() else { return }
+    private func intersectsBounds(_ data: GeometryData, origin: Vector3, direction: Vector3) -> Bool {
+        var entry = max(near, 0), exit = far
+        for axis in 0..<3 {
+            let low = data.minimum[axis] - origin[axis]
+            let high = data.maximum[axis] - origin[axis]
+            if direction[axis] == 0 {
+                if low > 0 || high < 0 { return false }
+            } else {
+                let t0 = low / direction[axis], t1 = high / direction[axis]
+                entry = max(entry, min(t0, t1))
+                exit = min(exit, max(t0, t1))
+                if entry > exit { return false }
+            }
+        }
+        return true
+    }
+
+    private func intersect(_ mesh: Mesh, world: Matrix4, instance: Int?, hits: inout [Intersection]) {
+        guard let inverse = world.invertedAffine() else { return }
         let origin = (inverse * SIMD4(ray.origin, 1)).xyz
         // Leave the direction unnormalized in object space. The triangle
         // parameter then measures world distance even with nonuniform scales.
         let direction = (inverse * SIMD4(ray.direction, 0)).xyz
         let data = mesh.geometry.data
+        guard intersectsBounds(data, origin: origin, direction: direction) else { return }
         for start in stride(from: 0, to: data.indices.count, by: 3) {
             let i = Int(data.indices[start]), j = Int(data.indices[start + 1]), k = Int(data.indices[start + 2])
             let a = data.position(at: i)
@@ -84,7 +109,7 @@ public final class Raycaster {
                 return [data.packed[base], data.packed[base + 1]]
             }
             let interpolated = uv(i) * (1 - u - v) + uv(j) * u + uv(k) * v
-            hits.append(Intersection(object: mesh, faceIndex: start / 3, distance: t,
+            hits.append(Intersection(object: mesh, instanceId: instance, faceIndex: start / 3, distance: t,
                                      point: ray.origin + ray.direction * t, uv: interpolated))
         }
     }
