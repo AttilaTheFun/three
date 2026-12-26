@@ -43,6 +43,8 @@ final class FoxDemo {
             }
             if index == 0 { coat.map = mesh.material.map }
             mesh.material = coat
+            mesh.castShadow = true
+            mesh.receiveShadow = true
             let mixer = AnimationMixer(model)
             try mixer.play(index)
             model.scene.scale = Vector3(repeating: 0.014)
@@ -55,9 +57,16 @@ final class FoxDemo {
         let floor = Mesh(geometry: BoxGeometry(150, 0.1, 150),
                          material: MeshLambertMaterial(color: [0.36, 0.46, 0.50]))
         floor.position.y = -0.056
+        floor.receiveShadow = true
         scene.add(floor)
         let key = DirectionalLight(color: [1, 0.94, 0.85], intensity: 2.6)
         key.position = [-4, 8, 3]
+        key.castShadow = true
+        key.shadow.mapSize = 1024
+        key.shadow.camera.near = 2
+        key.shadow.camera.far = 17
+        key.shadow.bias = -0.00025
+        key.shadow.normalBias = 0.012
         scene.add(key)
         let rim = DirectionalLight(color: [0.76, 0.91, 1], intensity: 1.7)
         rim.position = [2, 2, -6]
