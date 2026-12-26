@@ -10,7 +10,7 @@ for entry in ["probeVertex", "probeFragment"] {
 }
 
 let mesh = try MSLTranslator(source: Renderer.shader)
-for entry in ["meshVertex", "meshFragment"] {
+for entry in ["meshVertex", "meshFragment", "basicVertex", "basicFragment"] {
     _ = try mesh.translate(entryPoint: entry, to: .wgsl)
     print("Translated \(entry) to WGSL")
 }

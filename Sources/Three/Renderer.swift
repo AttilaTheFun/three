@@ -18,6 +18,15 @@ public final class Renderer {
         let color: MTLPixelFormat
         let blend: Bool
         let samples: Int
+        let basic: Bool
+
+        init(color: MTLPixelFormat, samples: Int, item: DrawPacket, toneMapping: ToneMapping) {
+            self.color = color
+            self.samples = samples
+            blend = item.alphaMode == .blend
+            basic = item.alphaMode == .opaque && item.instances == nil && toneMapping == .none
+                && !item.lit && !item.standard && !item.sky
+        }
     }
 
     private struct Buffers {
@@ -224,14 +233,15 @@ public final class Renderer {
                     uploadedBytes += texture.rgba.count
                 }
             }
-            try preparePipeline(format, blend: blend, samples: target.samples, write: item.depthWrite)
+            let key = PipelineKey(color: format, samples: target.samples, item: item, toneMapping: toneMapping)
+            try preparePipeline(key, write: item.depthWrite)
         }
         buffers = buffers.filter { geometryKeys.contains($0.key) }
         textures = textures.filter { textureKeys.contains($0.key) }
         let pass = try RenderPass(command, target: target)
         let encoder = pass.encoder
         for (i, item) in packets.enumerated() {
-            let key = PipelineKey(color: format, blend: item.alphaMode == .blend, samples: target.samples)
+            let key = PipelineKey(color: format, samples: target.samples, item: item, toneMapping: toneMapping)
             guard let pipeline = pipelines[key], let geometry = buffers[item.geometryKey] else {
                 throw RenderError.commandFailed("Missing prepared resources")
             }
@@ -245,16 +255,18 @@ public final class Renderer {
             }
             encoder.setVertexBuffer(geometry.vertices, offset: 0, index: 0)
             encoder.setVertexBuffer(uniforms, offset: i * stride, index: 1)
-            encoder.setVertexBuffer(item.instances == nil ? identity : frame.instances[i], offset: 0, index: 2)
             encoder.setFragmentBuffer(uniforms, offset: i * stride, index: 1)
             encoder.setFragmentTexture(item.texture.flatMap { textures[$0.key] } ?? white, index: 0)
-            encoder.setFragmentTexture(item.occlusion.flatMap { textures[$0.key] } ?? white, index: 1)
-            encoder.setFragmentTexture(environment ?? white, index: 2)
-            encoder.setFragmentTexture(item.emissiveMap.flatMap { textures[$0.key] } ?? white, index: 3)
-            encoder.setFragmentSamplerState(samplers[item.emissiveMap?.sampling ?? TextureSampling()], index: 3)
             encoder.setFragmentSamplerState(samplers[item.texture?.sampling ?? TextureSampling()], index: 0)
-            encoder.setFragmentSamplerState(samplers[item.occlusion?.sampling ?? TextureSampling()], index: 1)
-            encoder.setFragmentSamplerState(samplers[TextureSampling()], index: 2)
+            if !key.basic {
+                encoder.setVertexBuffer(item.instances == nil ? identity : frame.instances[i], offset: 0, index: 2)
+                encoder.setFragmentTexture(item.occlusion.flatMap { textures[$0.key] } ?? white, index: 1)
+                encoder.setFragmentTexture(environment ?? white, index: 2)
+                encoder.setFragmentTexture(item.emissiveMap.flatMap { textures[$0.key] } ?? white, index: 3)
+                encoder.setFragmentSamplerState(samplers[item.emissiveMap?.sampling ?? TextureSampling()], index: 3)
+                encoder.setFragmentSamplerState(samplers[item.occlusion?.sampling ?? TextureSampling()], index: 1)
+                encoder.setFragmentSamplerState(samplers[TextureSampling()], index: 2)
+            }
             encoder.drawIndexedPrimitives(type: .triangle, indexCount: item.geometry.indices.count,
                 indexType: .uint32, indexBuffer: geometry.indices, indexBufferOffset: 0,
                 instanceCount: item.instances.map { $0.count / 5 } ?? 1)
@@ -311,17 +323,16 @@ public final class Renderer {
         samplers[key] = state
     }
 
-    private func preparePipeline(_ format: MTLPixelFormat, blend: Bool, samples: Int, write: Bool) throws {
-        let key = PipelineKey(color: format, blend: blend, samples: samples)
+    private func preparePipeline(_ key: PipelineKey, write: Bool) throws {
         if pipelines[key] == nil {
             let descriptor = MTLRenderPipelineDescriptor()
-            descriptor.rasterSampleCount = samples
-            descriptor.vertexFunction = library.makeFunction(name: "meshVertex")
-            descriptor.fragmentFunction = library.makeFunction(name: "meshFragment")
+            descriptor.rasterSampleCount = key.samples
+            descriptor.vertexFunction = library.makeFunction(name: key.basic ? "basicVertex" : "meshVertex")
+            descriptor.fragmentFunction = library.makeFunction(name: key.basic ? "basicFragment" : "meshFragment")
             descriptor.depthAttachmentPixelFormat = .depth32Float
             let color = descriptor.colorAttachments[0]!
-            color.pixelFormat = format
-            color.isBlendingEnabled = blend
+            color.pixelFormat = key.color
+            color.isBlendingEnabled = key.blend
             color.sourceRGBBlendFactor = .sourceAlpha
             color.destinationRGBBlendFactor = .oneMinusSourceAlpha
             color.sourceAlphaBlendFactor = .one
