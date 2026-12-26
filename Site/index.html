@@ -1,47 +1,34 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Three is a Swift 3D library for Apple Metal and WebGPU. Find Swift examples, setup instructions and documentation.">
-<title>TITLE</title>
-<base href="ROOT">
-<link rel="icon" href="icon.png">
-<link rel="preload" as="fetch" href="app/app.wasm" crossorigin>
-PREFETCH
-<style>
-  html,body,#canvas { width:100%; height:100%; margin:0; display:block }
-  body { background:#e2dcde; color:#191925; font:16px system-ui }
-  #loading { position:fixed; inset:0; display:grid; place-content:center; text-align:center; justify-items:center }
-  #loading img { width:min(65vw,50vh); border-radius:24px }
-  #loading nav { display:flex; gap:1em; font-size:14px }
-  #loading a { color:inherit }
-  @media(prefers-color-scheme:dark){ body { background:#181922; color:#fff } }
-</style>
-<canvas id="canvas"></canvas>
-<div id="loading">
-  <h1>HEADING</h1>
-  PREVIEW
-  <p role="status">Loading Three…</p>
-  <nav aria-label="Project">
-    <a href="quick-start/">Quick Start</a><a href="documentation/">Documentation</a>
-    <a href="examples/">Examples</a><a href="https://github.com/AttilaTheFun/three">GitHub</a>
-  </nav>
-  <noscript>Enable JavaScript to run the Swift site.</noscript>
-</div>
-<script type="module">
-  const loading = document.getElementById("loading");
-  try {
-    const { boot } = await import("./app/runtime/boot.js");
-    await boot({canvas: document.getElementById("canvas"), wasmURL: "./app/app.wasm",
-                rendererName: "dom", bundleIdentifier: "com.LoganShire.Three.Site",
-                bundleName: "Three", bundleVersion: "VERSION", fonts: null});
-    window.addEventListener("hashchange", () => {
-      window.dispatchEvent(new CustomEvent("iso:openurl", { detail: location.href }));
-    });
-    loading.remove();
-  } catch (error) {
-    loading.querySelector("p").textContent = "Couldn’t start Three. " + error.message;
-    console.error(error);
-  }
-</script>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Three is a Swift 3D library for Apple Metal and WebGPU. Find Swift examples, setup instructions and documentation.">
+  <title>Three · TITLE</title>
+  <base href="ROOT">
+  <link rel="icon" href="icon.png">
+  <link rel="preload" as="fetch" href="app/app.wasm" crossorigin>
+  PREFETCH
+  <style>
+    :root { color-scheme: light dark }
+    html,body,#canvas { width:100%; height:100%; margin:0; display:block }
+    body { background:light-dark(#e2dcde,#181922) }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <script type="module">
+    try {
+      const { boot } = await import("./app/runtime/boot.js");
+      await boot({canvas: document.getElementById("canvas"), wasmURL: "./app/app.wasm",
+                  rendererName: "dom", bundleIdentifier: "com.LoganShire.Three.Site",
+                  bundleName: "Three", bundleVersion: "VERSION", fonts: null});
+      window.addEventListener("hashchange", () => {
+        window.dispatchEvent(new CustomEvent("iso:openurl", { detail: location.href }));
+      });
+    } catch (error) {
+      document.body.textContent = "Couldn’t start Three. " + error.message;
+    }
+  </script>
+</body>
 </html>

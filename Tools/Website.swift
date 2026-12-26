@@ -21,17 +21,14 @@ for (path, title) in [("", "3D graphics for Swift"), ("quick-start", "Quick Star
                       ("documentation", "Documentation"), ("examples", "Examples")] {
     let directory = path.isEmpty ? site : site.appendingPathComponent(path)
     try files.createDirectory(at: directory, withIntermediateDirectories: true)
-    let preview = path.isEmpty ? #"<img src="tokyo.png" alt="Littlest Tokyo by Glen Fox">"# : ""
     let prefetch = path.isEmpty ? """
     <link rel="preload" as="fetch" href="app/assets/Tokyo.glb" crossorigin>
     <link rel="preload" as="fetch" href="app/assets/Daylight.png" crossorigin>
     """ : ""
     try page.replacingOccurrences(of: "VERSION", with: version)
         .replacingOccurrences(of: "ROOT", with: path.isEmpty ? "./" : "../")
-        .replacingOccurrences(of: "TITLE", with: "Three · " + title)
-        .replacingOccurrences(of: "HEADING", with: path.isEmpty ? "Three.js for Swift." : title)
+        .replacingOccurrences(of: "TITLE", with: title)
         .replacingOccurrences(of: "PREFETCH", with: prefetch)
-        .replacingOccurrences(of: "PREVIEW", with: preview)
         .write(to: directory.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
 }
 // Excerpts come from the same Swift files that were just compiled into the gallery.
