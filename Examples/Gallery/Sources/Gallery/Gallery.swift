@@ -152,7 +152,8 @@ final class GalleryScene {
                     self.renderer?.onFrameComplete = nil
                     self.attractors?.onFrameComplete = nil
                     let proof = self.environment["ISO_THREE_PROOF"] == "1"
-                    if proof { self.proofStarted = true }
+                    let benchmark = self.environment["ISO_THREE_BENCHMARK"]
+                    if proof || benchmark == "scene" { self.proofStarted = true }
                     Task {
                         do {
                             _ = try result.get()
@@ -164,7 +165,10 @@ final class GalleryScene {
                             if proof && self.demo == "tokyo" {
                                 try await AppleCapture.capture(at: folder, queue: queue, demo: "cube")
                             }
-                            if self.environment["ISO_THREE_BENCHMARK"] == "1" {
+                            if benchmark == "scene" {
+                                try await AppleCapture.benchmarkScene(at: folder, queue: queue, demo: self.demo,
+                                    count: self.attractors?.count, packed: self.environment["ISO_THREE_BATCH"] != "1")
+                            } else if benchmark == "1" {
                                 try await AppleCapture.benchmark(at: folder, queue: queue)
                             }
                         }

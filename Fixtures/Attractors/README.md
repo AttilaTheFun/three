@@ -87,3 +87,18 @@ A separate short full-count check used four warmup submissions and eight measure
 At 800 × 600, compare the 262,144-particle images with four warmup submissions and eight measured intervals. This short run checks pixels at step 12. Use longer runs for performance.
 
 With Chromium 161 and SwiftShader the previous single-pass Swift implementation converted each sprite to sRGB before blending. Its mean absolute RGB difference from the pinned three.js frame was 0.710 on a 0–255 scale. With the linear intermediate texture this fell to 0.009. The number of pixels where any channel differed by more than 10 fell from 11,608 to 34. Both engines now issue two draws. The timing table above predates this extra pass.
+
+### Measure an Apple Metal scene
+
+Launch the optimized macOS or iOS gallery with these environment variables. The capture folder must be writable. Use `Documents` on iOS. The existing `ISO_THREE_BENCHMARK=1` proof suite is unchanged.
+
+```sh
+ISO_THREE_DEMO=attractors
+ISO_THREE_COUNT=262144
+ISO_THREE_BENCHMARK=scene
+ISO_THREE_CAPTURE=Documents
+```
+
+Select `terrain` to measure raycasting terrain with its marker. The app stops the live loop after the first completed frame. It captures the scene, then runs a fresh 800×600 RGBA8 offscreen scene through 60 warmup and 180 measured submissions. The resulting `attractors-benchmark.json` or `terrain-benchmark.json` includes raw samples and nearest-rank summaries.
+
+The runner waits for each GPU completion. Serialized frames/s includes that wait and callback scheduling, so compare it only against the same native runner. The browser pacing series can overlap work. CPU time measures elapsed time through submission. GPU time uses Metal command buffer timestamps and is omitted when unavailable. The Metal allocated byte count is a device allocation snapshot for this app, including the paused live scene. Draw and dispatch counts come from the scene renderer or the particle encoder's fixed one-step simulation and two graphics passes.
