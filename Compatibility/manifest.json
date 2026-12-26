@@ -140,6 +140,13 @@
     "tests": ["lightSnapshot", "overlappingTransparency"]
   },
   {
+    "upstream": "examples/jsm/loaders/GLTFLoader.js",
+    "swift": "GLTFLoader",
+    "status": "partial",
+    "differences": ["Host provides Data", "GLB 2 with embedded buffers and PNG or JPEG", "Indexed triangles with float attributes", "Base color, alpha and sidedness only", "No URI fetch, required extensions, sparse accessors, morph targets or skins"],
+    "tests": ["embeddedGLB", "glbMatrixAndReuse", "glbErrors", "WebCapture/glb"]
+  },
+  {
     "upstream": "src/renderers/WebGLRenderer.js",
     "swift": "Renderer",
     "status": "partial",

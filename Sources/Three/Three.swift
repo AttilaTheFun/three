@@ -120,3 +120,7 @@ public typealias Ray = ThreeCore.Ray
 public typealias Raycaster = ThreeCore.Raycaster
 public typealias Intersection = ThreeCore.Intersection
 public typealias InstancedMesh = ThreeCore.InstancedMesh
+public typealias DecodedImage = ThreeCore.DecodedImage
+public typealias GLTF = ThreeCore.GLTF
+public typealias GLTFLoader = ThreeCore.GLTFLoader
+public typealias GLTFError = ThreeCore.GLTFError

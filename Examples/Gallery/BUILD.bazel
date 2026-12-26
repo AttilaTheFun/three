@@ -19,6 +19,7 @@ swift_library(
 
 isomer_web_app(
     name = "web",
+    assets = glob(["Sources/Gallery/Assets/*.glb"]),
     index = "index.html",
     swift_library = ":Gallery",
 )

@@ -5,7 +5,8 @@ let package = Package(
     name: "Three",
     platforms: [.macOS(.v13), .iOS(.v16)],
     targets: [
-        .target(name: "ThreeCore"),
+        .target(name: "CThreeImages"),
+        .target(name: "ThreeCore", dependencies: ["CThreeImages"]),
         .testTarget(name: "ThreeCoreTests", dependencies: ["ThreeCore"]),
     ],
     swiftLanguageModes: [.v6]
