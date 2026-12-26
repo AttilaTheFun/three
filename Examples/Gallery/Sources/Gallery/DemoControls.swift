@@ -1,0 +1,146 @@
+import Foundation
+import SwiftUI
+
+// Keep orbit and pinch on a single element. A nested DOM gesture can steal
+// pointer capture before the drag receives its first update.
+extension View {
+    func cameraControls(for scene: GalleryScene, size: CGSize = .zero) -> some View {
+        let orbit = DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                let d = value.translation
+                scene.model?.orbit(x: Float(d.width), y: Float(d.height), ended: false)
+                scene.attractors?.orbit([Float(d.width), Float(d.height)], ended: false)
+                scene.terrain?.orbit([Float(d.width), Float(d.height)], ended: false)
+            }
+            .onEnded { value in
+                let d = value.translation
+                scene.model?.orbit(x: Float(d.width), y: Float(d.height), ended: true)
+                scene.attractors?.orbit([Float(d.width), Float(d.height)], ended: true)
+                scene.terrain?.orbit([Float(d.width), Float(d.height)], ended: true)
+                // The DOM host supplies translation only. A zero size selects
+                // the center ray, as does releasing an orbit on Apple.
+                if abs(d.width) < 3, abs(d.height) < 3, size.width > 0, size.height > 0 {
+                    let x = Float(value.location.x / size.width)
+                    let y = Float(value.location.y / size.height)
+                    scene.terrain?.pick([2 * x - 1, 1 - 2 * y])
+                } else {
+                    scene.terrain?.pick(.zero)
+                }
+            }
+        let zoom = MagnificationGesture()
+            .onChanged {
+                scene.model?.magnify(Float($0), ended: false)
+                scene.attractors?.magnify(Float($0), ended: false)
+                scene.terrain?.magnify(Float($0), ended: false)
+            }
+            .onEnded {
+                scene.model?.magnify(Float($0), ended: true)
+                scene.attractors?.magnify(Float($0), ended: true)
+                scene.terrain?.magnify(Float($0), ended: true)
+            }
+        return contentShape(Rectangle()).gesture(orbit.simultaneously(with: zoom))
+    }
+}
+
+@MainActor
+func galleryControl(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+        ZStack {
+            if symbol == "pause.fill" {
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 1).frame(width: 4, height: 15)
+                    RoundedRectangle(cornerRadius: 1).frame(width: 4, height: 15)
+                }
+            } else {
+                Image(systemName: symbol).font(.system(size: 17, weight: .semibold))
+            }
+        }
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(Text(label))
+}
+
+/// The site supplies a square, scale-limited MetalView. The app supplies its
+/// window-filling surface. Both hosts share the controls and camera behavior.
+struct InteractiveDemo<Surface: View>: View {
+    let scene: GalleryScene
+    let surface: Surface
+    var inline = false
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            #if os(WASI)
+            if inline {
+                // Keep a touch target for vertical page scrolling on either
+                // side of the orbit gesture, without cropping the scene.
+                surface.overlay {
+                    Color.clear.cameraControls(for: scene).padding(.horizontal, 44)
+                }
+            } else {
+                surface.cameraControls(for: scene)
+            }
+            #else
+            GeometryReader { proxy in
+                surface.cameraControls(for: scene, size: proxy.size)
+            }
+            .ignoresSafeArea()
+            #endif
+            if scene.showsPicker {
+                if scene.demo == "attractors" {
+                    ParticleControls(scene: scene)
+                } else {
+                    TerrainControls(scene: scene)
+                }
+            }
+        }
+    }
+}
+
+private struct ParticleControls: View {
+    let scene: GalleryScene
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pauseOverride: Bool?
+    private var paused: Bool { pauseOverride ?? reduceMotion }
+    @State private var spin: Float = 2.75
+
+    private func changeSpin(_ delta: Float) {
+        spin = min(10, max(0, spin + delta))
+        scene.attractors?.spin = spin
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            galleryControl("arrow.counterclockwise", "Reset particles") { scene.attractors?.needsReset = true }
+            galleryControl("minus", "Decrease spin") { changeSpin(-0.25) }
+            Text("Spin " + String(spin)).font(.system(size: 14, weight: .semibold))
+            galleryControl("plus", "Increase spin") { changeSpin(0.25) }
+            galleryControl(paused ? "play.fill" : "pause.fill", paused ? "Play" : "Pause") {
+                pauseOverride = !paused
+            }
+        }
+        .foregroundColor(.white)
+        .padding(6)
+        .background(RoundedRectangle(cornerRadius: 20).fill(Color(red: 0.10, green: 0.10, blue: 0.14).opacity(0.94)))
+        .padding(.bottom, 16)
+        .onAppear { scene.particlesPaused = paused }
+        .onChange(of: paused) { _, value in scene.particlesPaused = value }
+    }
+}
+
+private struct TerrainControls: View {
+    let scene: GalleryScene
+
+    var body: some View {
+        HStack(spacing: 4) {
+            galleryControl("minus", "Zoom out") { scene.terrain?.magnify(0.8, ended: true) }
+            galleryControl("plus", "Zoom in") { scene.terrain?.magnify(1.25, ended: true) }
+            galleryControl("arrow.counterclockwise", "Reset view") { scene.terrain?.reset() }
+        }
+        .foregroundColor(.white)
+        .padding(6)
+        .background(RoundedRectangle(cornerRadius: 20).fill(Color(red: 0.10, green: 0.10, blue: 0.14).opacity(0.94)))
+        .padding(.bottom, 16)
+    }
+}

@@ -18,5 +18,9 @@ let package = Package(
             .product(name: "ThreeIsomer", package: "Three"),
             .product(name: "Isomer", package: "isomer"),
         ], resources: [.copy("Assets"), .copy("IsomerThirdPartyNotices.txt")]),
+        .testTarget(name: "GalleryTests", dependencies: [
+            "Gallery",
+            .product(name: "Three", package: "Three"),
+        ]),
     ]
 )

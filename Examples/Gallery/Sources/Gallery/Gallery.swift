@@ -8,11 +8,23 @@ import SwiftUI
 import Three
 import ThreeIsomer
 
+extension TerrainDemo {
+    func prepare(_ target: RenderTarget) {
+        camera.aspect = Float(target.width) / Float(target.height)
+        target.pass.colorAttachments[0].clearColor = MTLClearColorMake(191.0/255, 209.0/255, 229.0/255, 1)
+    }
+}
+
 @MainActor
 final class GalleryScene {
     private var probe: RenderProbe?
     private var renderer: Renderer?
     private var instances: InstancesDemo?
+    private(set) var attractors: AttractorsDemo?
+    // Keep the seed pose until the controls read the user's motion preference,
+    // including when the Metal device becomes ready after the controls appear.
+    var particlesPaused = true
+    private(set) var terrain: TerrainDemo?
     private var lighting: LightingDemo?
     private(set) var model: ModelDemo?
     private var loading = false
@@ -27,6 +39,11 @@ final class GalleryScene {
 
     init(demo: String? = nil) {
         self.demo = demo ?? environment["ISO_THREE_DEMO"] ?? "tokyo"
+    }
+
+    var showsPicker: Bool {
+        showsControls && environment["ISO_THREE_TIME"] == nil && environment["ISO_THREE_CAPTURE"] == nil &&
+        environment["ISO_THREE_BENCHMARK"] != "1" && environment["ISO_THREE_PROOF"] != "1" && demo != "probe"
     }
 
     var interactive: Bool { demo == "tokyo" && environment["ISO_THREE_TIME"] == nil }
@@ -103,11 +120,21 @@ final class GalleryScene {
                     } catch { loadError = error }
                 }
                 #endif
+            } else if demo == "attractors" {
+                let count = environment["ISO_THREE_COUNT"].flatMap(Int.init) ?? 262144
+                guard (1...262144).contains(count) else {
+                    throw RenderError.invalidTarget("Use 1 to 262144 particles")
+                }
+                attractors = try AttractorsDemo(device: frame.device, format: frame.texture.pixelFormat,
+                                                count: count, packed: environment["ISO_THREE_BATCH"] != "1")
             } else if showModel {
                 renderer = try Renderer(device: frame.device)
             } else if demo == "instances" {
                 renderer = try Renderer(device: frame.device)
                 instances = try InstancesDemo(count: environment["ISO_THREE_COUNT"] == "1000" ? 1000 : 10000)
+            } else if demo == "terrain" {
+                renderer = try Renderer(device: frame.device)
+                terrain = try TerrainDemo()
             } else if demo == "lighting" {
                 renderer = try Renderer(device: frame.device)
                 lighting = try LightingDemo()
@@ -116,11 +143,13 @@ final class GalleryScene {
                 cube = try CubeDemo(texture: CubeDemo.crate())
             }
             #if canImport(ImageIO) && canImport(Darwin)
-            if let folder = environment["ISO_THREE_CAPTURE"], let renderer {
+            if let folder = environment["ISO_THREE_CAPTURE"] {
                 let queue = target.queue
-                renderer.onFrameComplete = { [weak self, weak renderer] result in
-                    guard let self, renderer?.onFrameComplete != nil else { return }
-                    renderer?.onFrameComplete = nil
+                let complete: @MainActor @Sendable (Result<Double?, RenderError>) -> Void = { [weak self] result in
+                    guard let self, self.renderer?.onFrameComplete != nil || self.attractors?.onFrameComplete != nil
+                    else { return }
+                    self.renderer?.onFrameComplete = nil
+                    self.attractors?.onFrameComplete = nil
                     let proof = self.environment["ISO_THREE_PROOF"] == "1"
                     if proof { self.proofStarted = true }
                     Task {
@@ -129,9 +158,10 @@ final class GalleryScene {
                             if let launch = self.environment["ISO_THREE_LAUNCH"].flatMap(Double.init) {
                                 try AppleCapture.firstFrame(at: folder, launch: launch)
                             }
-                            try await AppleCapture.capture(at: folder, queue: queue, tokyo: self.demo == "tokyo")
+                            try await AppleCapture.capture(at: folder, queue: queue, demo: self.demo,
+                                                           particleCount: self.attractors?.count)
                             if proof && self.demo == "tokyo" {
-                                try await AppleCapture.capture(at: folder, queue: queue, tokyo: false)
+                                try await AppleCapture.capture(at: folder, queue: queue, demo: "cube")
                             }
                             if self.environment["ISO_THREE_BENCHMARK"] == "1" {
                                 try await AppleCapture.benchmark(at: folder, queue: queue)
@@ -140,6 +170,8 @@ final class GalleryScene {
                         catch { print("Three capture failed: \(error)") }
                     }
                 }
+                renderer?.onFrameComplete = complete
+                attractors?.onFrameComplete = complete
             }
             #endif
             device = frame.device
@@ -158,6 +190,14 @@ final class GalleryScene {
         else if let instances, let renderer {
             try instances.draw(time: time, target: target, renderer: renderer)
         }
+        else if let attractors {
+            attractors.paused = showsPicker && particlesPaused
+            try attractors.draw(target)
+        }
+        else if let terrain, let renderer {
+            terrain.prepare(target)
+            try renderer.render(terrain.scene, camera: terrain.camera, into: target)
+        }
         else if let lighting, let renderer {
             try renderer.render(lighting.scene, camera: lighting.camera, into: target)
         }
@@ -169,6 +209,26 @@ final class GalleryScene {
 
 @main
 struct Gallery: App {
+    var body: some SwiftUI.Scene {
+        WindowGroup("Three") {
+            #if os(WASI)
+            if ProcessInfo.processInfo.environment["ISOMER_BUNDLE_IDENTIFIER"] == "com.LoganShire.Three.Site" {
+                ThreeWebsite()
+            } else {
+                GalleryView()
+            }
+            #else
+            GalleryView().shireworks()
+            #endif
+        }
+        #if os(macOS)
+        .commands { ShakeKitCommands() }
+        #endif
+    }
+}
+
+struct GalleryView: View {
+    @State private var page: URL?
     @State private var scene = GalleryScene()
     @State private var loaded = false
     @State private var paused = false
@@ -191,23 +251,20 @@ struct Gallery: App {
         .ignoresSafeArea()
     }
 
-    private func control(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            ZStack {
-                if symbol == "pause.fill" {
-                    HStack(spacing: 4) {
-                        RoundedRectangle(cornerRadius: 1).frame(width: 4, height: 15)
-                        RoundedRectangle(cornerRadius: 1).frame(width: 4, height: 15)
-                    }
-                } else {
-                    Image(systemName: symbol).font(.system(size: 17, weight: .semibold))
-                }
-            }
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
+    private func load(_ next: GalleryScene) {
+        next.load(page: page) {
+            if next === scene { loaded = true }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(label))
+    }
+
+    private func select(_ id: String) {
+        guard scene.demo != id || failure != nil else { return }
+        let next = GalleryScene(demo: id)
+        scene = next
+        loaded = false
+        paused = false
+        failure = nil
+        load(next)
     }
 
     private var controls: some View {
@@ -223,10 +280,10 @@ struct Gallery: App {
             }
             .padding(.leading, 12)
             .padding(.trailing, 8)
-            control("minus", "Zoom out") { scene.model?.magnify(0.8, ended: true) }
-            control("plus", "Zoom in") { scene.model?.magnify(1.25, ended: true) }
-            control("arrow.counterclockwise", "Reset view") { scene.model?.reset() }
-            control(paused ? "play.fill" : "pause.fill", paused ? "Play animation" : "Pause animation") {
+            galleryControl("minus", "Zoom out") { scene.model?.magnify(0.8, ended: true) }
+            galleryControl("plus", "Zoom in") { scene.model?.magnify(1.25, ended: true) }
+            galleryControl("arrow.counterclockwise", "Reset view") { scene.model?.reset() }
+            galleryControl(paused ? "play.fill" : "pause.fill", paused ? "Play animation" : "Pause animation") {
                 paused.toggle()
                 scene.model?.paused = paused
             }
@@ -237,24 +294,7 @@ struct Gallery: App {
         .padding(.bottom, 16)
     }
 
-    var body: some SwiftUI.Scene {
-        WindowGroup("Three") {
-            #if os(WASI)
-            if ProcessInfo.processInfo.environment["ISOMER_BUNDLE_IDENTIFIER"] == "com.LoganShire.Three.Site" {
-                ThreeWebsite()
-            } else {
-                gallery
-            }
-            #else
-            gallery.shireworks()
-            #endif
-        }
-        #if os(macOS)
-        .commands { ShakeKitCommands() }
-        #endif
-    }
-
-    private var gallery: some View {
+    var body: some View {
         ZStack(alignment: .bottom) {
             if let failure {
                 Text(failure).padding()
@@ -265,21 +305,22 @@ struct Gallery: App {
                     Color(red: 0.88, green: 0.91, blue: 0.92).ignoresSafeArea()
                     ProgressView("Loading scene…")
                 }
+            } else if scene.demo == "attractors" || scene.demo == "terrain" {
+                InteractiveDemo(scene: scene, surface: surface)
             } else if scene.interactive {
-                surface
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 2)
-                        .onChanged { v in scene.model?.orbit(x: Float(v.translation.width), y: Float(v.translation.height), ended: false) }
-                        .onEnded { v in scene.model?.orbit(x: Float(v.translation.width), y: Float(v.translation.height), ended: true) })
-                    .simultaneousGesture(MagnificationGesture()
-                        .onChanged { scene.model?.magnify(Float($0), ended: false) }
-                        .onEnded { scene.model?.magnify(Float($0), ended: true) })
+                surface.cameraControls(for: scene)
                 if scene.showsControls { controls }
             } else {
                 surface
             }
         }
-        .onAppear { scene.load(page: nil) { loaded = true } }
-        .onOpenURL { scene.load(page: $0) { loaded = true } }
+        .overlay(alignment: .topLeading) {
+            if scene.showsPicker { ExamplePicker(current: scene.demo, choose: select) }
+        }
+        .onAppear { load(scene) }
+        .onOpenURL { url in
+            page = url
+            load(scene)
+        }
     }
 }

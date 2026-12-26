@@ -3,23 +3,6 @@ import Isomer
 import SwiftUI
 import Three
 
-private struct Example {
-    let id, title, detail, source: String
-}
-
-private let examples = [
-    Example(id: "tokyo", title: "Littlest Tokyo",
-            detail: "Orbit Glen Fox’s animated model and pause the tram as it passes.", source: "ModelDemo"),
-    Example(id: "cube", title: "Textured cube",
-            detail: "Follow a procedural wood texture as the cube rotates.", source: "CubeDemo"),
-    Example(id: "instances", title: "10,000 instances",
-            detail: "One mesh draws a field of colored boxes in a single draw call.", source: "InstancesDemo"),
-    Example(id: "lighting", title: "Lighting and blending",
-            detail: "Compare the single layers at the edges with the blended center over a lit green surface.", source: "LightingDemo"),
-    Example(id: "glb", title: "Embedded GLB",
-            detail: "Inspect a four-color PNG embedded in a binary glTF file.", source: "ModelDemo"),
-]
-
 private struct Guide {
     let id, title, text: String
     let symbols: [String]
@@ -228,6 +211,10 @@ struct BrowserPage: View {
             } else {
                 ExampleSurface(id: example.id, page: site.url("app/"))
                     .frame(width: side, height: side).cornerRadius(18)
+                if compact && (example.id == "terrain" || example.id == "attractors") {
+                    Text("Drag the center to orbit. Swipe along either edge to scroll.")
+                        .font(.system(size: 14)).foregroundColor(ink.opacity(0.75))
+                }
             }
         }
     }
@@ -306,7 +293,7 @@ private struct ExampleSurface: View {
         ZStack {
             if let failure { Text(failure) }
             else if let scene, scene.demo == id, phase == .active {
-                MetalView(maximumDisplayScale: 2) { frame in
+                let surface = MetalView(maximumDisplayScale: 2) { frame in
                     do {
                         try scene.draw(frame)
                         if !drewFrame { drewFrame = true }
@@ -314,6 +301,11 @@ private struct ExampleSurface: View {
                 }.task {
                     try? await Task.sleep(nanoseconds: 5_000_000_000)
                     if !Task.isCancelled && !drewFrame { waiting = true }
+                }
+                if id == "attractors" || id == "terrain" {
+                    InteractiveDemo(scene: scene, surface: surface, inline: true)
+                } else {
+                    surface
                 }
                 if waiting && !drewFrame { Text("Waiting for WebGPU. You can still view the Swift source.") }
             } else { ProgressView() }
