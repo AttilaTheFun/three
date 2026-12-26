@@ -1,5 +1,10 @@
+load("@build_bazel_rules_apple//apple:ios.bzl", "ios_application")
+load("@build_bazel_rules_apple//apple:macos.bzl", "macos_application")
+load("@build_bazel_rules_apple//apple:resources.bzl", "apple_resource_group")
 load("@rules_swift//swift:swift.bzl", "swift_library")
 load("@isomer//tools/wasm:defs.bzl", "isomer_web_app")
+
+exports_files(["Package.resolved"])
 
 swift_library(
     name = "Gallery",
@@ -11,10 +16,16 @@ swift_library(
     deps = [
         "//:Three",
         "//:ThreeIsomer",
-        "@isomer//:swift_ui",
-        "@isomer//metal/metal",
-        "@isomer//wasm/libraries/swift_ui:isomer",
-    ],
+        "@isomer//:isomer",
+    ] + select({
+        "@platforms//os:wasi": [
+            "@isomer//:swift_ui",
+            "@isomer//metal/metal",
+        ],
+        "@platforms//os:ios": ["@swiftpkg_shireworks_kit//:ShireworksKit"],
+        "@platforms//os:macos": ["@swiftpkg_shireworks_kit//:ShireworksKit"],
+        "//conditions:default": [],
+    }),
 )
 
 isomer_web_app(
@@ -22,4 +33,118 @@ isomer_web_app(
     assets = glob(["Sources/Gallery/Assets/*"]),
     index = "index.html",
     swift_library = ":Gallery",
+)
+
+# Keep Assets/ inside each app, matching the Swift package's resource layout.
+_ASSETS = glob(["Sources/Gallery/Assets/*"])
+
+genrule(
+    name = "bundle_assets",
+    srcs = _ASSETS,
+    outs = [path[len("Sources/Gallery/"):] for path in _ASSETS],
+    cmd = "mkdir -p $(RULEDIR)/Assets && cp $(SRCS) $(RULEDIR)/Assets/",
+)
+
+apple_resource_group(
+    name = "resources",
+    structured_resources = [":bundle_assets"],
+)
+
+# Keep the universal iOS slot out of the Mac's per-size catalog. The two
+# catalogs share the 1024-pixel image.
+_BUNDLE = "com.LoganShire.Three"
+
+macos_application(
+    name = "macos",
+    app_icons = glob(["Media.xcassets/AppIcon.appiconset/**"]),
+    bundle_id = _BUNDLE,
+    bundle_name = "Three",
+    infoplists = ["Info.plist"],
+    minimum_os_version = "14.0",
+    resources = [":resources"],
+    deps = [":Gallery"],
+)
+
+# No development identity or profile is available to the Linux builder.
+# build_tools replaces the temporary profile and ad hoc signature at release.
+config_setting(
+    name = "ci_device",
+    constraint_values = ["@apple_support//constraints:device"],
+    values = {"ios_signing_cert_name": "-"},
+)
+
+ios_application(
+    name = "ios",
+    app_icons = glob(["iOS.xcassets/AppIcon.appiconset/**"]),
+    bundle_id = _BUNDLE,
+    bundle_name = "Three",
+    families = ["iphone", "ipad"],
+    infoplists = ["Info.plist", "iOS.plist"],
+    minimum_os_version = "17.0",
+    provisioning_profile = select({
+        ":ci_device": ":ci_placeholder_profile",
+        "//conditions:default": None,
+    }),
+    resources = [":resources"],
+    deps = [":Gallery"],
+)
+
+genrule(
+    name = "ci_placeholder_profile",
+    outs = ["ci_placeholder.mobileprovision"],
+    cmd = """cat > $@ <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>AppIDName</key>
+	<string>Three (CI placeholder)</string>
+	<key>ApplicationIdentifierPrefix</key>
+	<array>
+		<string>0000000000</string>
+	</array>
+	<key>CreationDate</key>
+	<date>2026-01-01T00:00:00Z</date>
+	<key>DeveloperCertificates</key>
+	<array>
+	</array>
+	<key>Entitlements</key>
+	<dict>
+		<key>application-identifier</key>
+		<string>0000000000.*</string>
+		<key>com.apple.developer.team-identifier</key>
+		<string>0000000000</string>
+		<key>get-task-allow</key>
+		<true/>
+		<key>keychain-access-groups</key>
+		<array>
+			<string>0000000000.*</string>
+		</array>
+	</dict>
+	<key>ExpirationDate</key>
+	<date>2036-01-01T00:00:00Z</date>
+	<key>Name</key>
+	<string>Three CI placeholder</string>
+	<key>Platform</key>
+	<array>
+		<string>iOS</string>
+	</array>
+	<key>ProvisionedDevices</key>
+	<array>
+	</array>
+	<key>TeamIdentifier</key>
+	<array>
+		<string>0000000000</string>
+	</array>
+	<key>TeamName</key>
+	<string>CI placeholder</string>
+	<key>TimeToLive</key>
+	<integer>3652</integer>
+	<key>UUID</key>
+	<string>00000000-0000-4000-8000-0000000000c3</string>
+	<key>Version</key>
+	<integer>1</integer>
+</dict>
+</plist>
+EOF""",
 )

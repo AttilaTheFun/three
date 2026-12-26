@@ -51,6 +51,6 @@ swift_library(
     visibility = ["//visibility:public"],
     deps = [
         ":Three",
-        "@isomer//wasm/libraries/swift_ui:isomer",
+        "@isomer//:isomer",
     ],
 )

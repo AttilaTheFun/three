@@ -29,8 +29,3 @@ func run(_ args: [String]) throws {
 }
 
 try run(["swift", "build", "--build-tests", "--disable-automatic-resolution"])
-for destination in ["generic/platform=iOS Simulator", "platform=macOS"] {
-    try run(["xcodebuild", "-project", "Examples/Gallery/Three.xcodeproj", "-scheme", "ThreeGallery",
-             "-destination", destination, "-derivedDataPath", root.appendingPathComponent("Derived").path,
-             "CODE_SIGNING_ALLOWED=NO", "build"])
-}
