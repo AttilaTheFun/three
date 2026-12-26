@@ -52,4 +52,11 @@ import Three
     lamp.visible = false
     let dark = try await red(1.5)
     #expect(dark == 0)
+
+    // A white conductor has no diffuse lobe. With only an ambient source,
+    // its specular response to pi/4 irradiance must be 0.25 linear.
+    physical.metalness = 1
+    scene.add(AmbientLight(intensity: .pi / 4))
+    let reflected = try await red(1.5)
+    #expect(abs(reflected - 137) <= 1)
 }

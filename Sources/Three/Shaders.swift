@@ -322,13 +322,14 @@ extension Renderer {
             float2 lookup = clamp(float2(rough, nv) * 16.0, float2(0.5), float2(15.5));
             float2 brdfUV = lookup / 16.0;
             float3 diffuse = draw.ambient.rgb * 0.318309886;
-            float3 specular = float3(0.0);
+            // Uniform ambient radiance also contributes to glossy reflections.
+            float3 specular = diffuse;
             if (draw.options.w > 0.5) {
                 float lod = 5.0 * rough * (2.0 - rough);
                 float3 r = normalize(mix(2.0 * nv * n - v, n, rough * rough * rough * rough));
                 float3 lo = sky.sample(skySampler, environmentUV(r, floor(lod))).rgb;
                 float3 hi = sky.sample(skySampler, environmentUV(r, ceil(lod))).rgb;
-                specular = mix(lo, hi, lod - floor(lod));
+                specular += mix(lo, hi, lod - floor(lod));
                 diffuse += sky.sample(skySampler, environmentUV(n, 5.0)).rgb;
                 brdfUV = (lookup + float2(512.0)) / float2(768.0, 1008.0);
             }
