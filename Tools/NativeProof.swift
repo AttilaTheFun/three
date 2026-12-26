@@ -151,7 +151,11 @@ let phone = try buildApp("generic/platform=iOS", suffix: "-iphoneos")
 let payload = build.appendingPathComponent("Payload")
 try fm.createDirectory(at: payload, withIntermediateDirectories: true)
 try fm.copyItem(at: phone, to: payload.appendingPathComponent("Three.app"))
-for (app, name) in [(mac, "Three.zip"), (payload, "Three.ipa")] {
-    try run(["ditto", "-c", "-k", "--norsrc", "--keepParent", app.path, packages.appendingPathComponent(name).path])
+// Verify each archive's bundle root on the Mac before copying it back to the signing job.
+for (app, name, plist) in [(mac, "Three.zip", "Three.app/Contents/Info.plist"),
+                           (payload, "Three.ipa", "Payload/Three.app/Info.plist")] {
+    let archive = packages.appendingPathComponent(name)
+    try run(["ditto", "-c", "-k", "--norsrc", "--keepParent", app.path, archive.path])
+    try run(["unzip", "-tq", archive.path, plist])
 }
 print("Apple packages ready")
