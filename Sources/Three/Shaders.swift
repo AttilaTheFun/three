@@ -1,5 +1,5 @@
 extension Renderer {
-    public nonisolated static let shader = """
+    private nonisolated static let sharedShader = """
     #include <metal_stdlib>
     using namespace metal;
 
@@ -25,15 +25,6 @@ extension Renderer {
         float4 shadowParams;
     };
 
-    struct Surface {
-        float4 position [[position]];
-        float2 uv;
-        float3 normal;
-        float4 color;
-        float2 uv1;
-        float3 view;
-    };
-
     struct MeshVertex {
         float3 position [[attribute(0)]];
         float3 normal [[attribute(1)]];
@@ -46,52 +37,18 @@ extension Renderer {
         float4 tint [[attribute(8)]];
     };
 
-    vertex Surface meshVertex(MeshVertex input [[stage_in]], constant Draw &draw [[buffer(1)]]) {
-        float3 p = input.position;
-        float v = input.uv.y;
-        Surface result;
-        float4 axisX = input.axisX;
-        float4 axisY = input.axisY;
-        float4 axisZ = input.axisZ;
-        float4 local = axisX * p.x + axisY * p.y + axisZ * p.z + input.translation;
-        float4 world = draw.model * local;
-        result.view = draw.eye.xyz - world.xyz;
-        result.uv1 = input.uv1;
-        result.position = draw.clip * local;
-        result.color = input.tint;
-        result.uv = float2(input.uv.x, mix(v, 1.0 - v, draw.options.x));
-        float3 n = input.normal;
-        float3 nx = cross(axisY.xyz, axisZ.xyz);
-        float3 ny = cross(axisZ.xyz, axisX.xyz);
-        float3 nz = cross(axisX.xyz, axisY.xyz);
-        n = nx * n.x + ny * n.y + nz * n.z;
-        result.normal = float3(dot(draw.inverseX.xyz, n), dot(draw.inverseY.xyz, n), dot(draw.inverseZ.xyz, n));
-        return result;
-    }
+    struct Surface {
+        float4 position [[position]];
+        float2 uv;
+        float3 normal;
+        float4 color;
+        float2 uv1;
+        float3 view;
+    };
 
     float encodeChannel(float value) {
         if (value <= 0.0031308) { return value * 12.92; }
         return 1.055 * pow(value, 0.416666667) - 0.055;
-    }
-
-    // Opaque, unlit meshes need only the clip position and base UV. Avoid
-    // evaluating normal transforms or carrying unused attributes to the rasterizer.
-    struct BasicSurface {
-        float4 position [[position]];
-        float2 uv;
-    };
-
-    struct BasicVertex {
-        float3 position [[attribute(0)]];
-        float2 uv [[attribute(2)]];
-    };
-
-    vertex BasicSurface basicVertex(BasicVertex input [[stage_in]], constant Draw &draw [[buffer(1)]]) {
-        BasicSurface result;
-        result.position = draw.clip * float4(input.position, 1.0);
-        float v = input.uv.y;
-        result.uv = float2(input.uv.x, mix(v, 1.0 - v, draw.options.x));
-        return result;
     }
 
     float3 encodeColor(float3 color, float manual) {
@@ -99,32 +56,6 @@ extension Renderer {
             return float3(encodeChannel(color.r), encodeChannel(color.g), encodeChannel(color.b));
         }
         return color;
-    }
-
-    fragment float4 basicFragment(BasicSurface input [[stage_in]], constant Draw &draw [[buffer(1)]],
-                                  texture2d<float> image [[texture(0)]], sampler linearSampler [[sampler(0)]]) {
-        float3 color = image.sample(linearSampler, input.uv).rgb * draw.tint.rgb;
-        return float4(encodeColor(color, draw.options.z), 1.0);
-    }
-
-    // Map a world-space direction to a clamped texel in the 3 x 2 cube atlas.
-    float2 environmentUV(float3 d, float lod) {
-        float3 a = abs(d);
-        float2 face = float2(0.0, 0.0);
-        float2 coord = float2(0.0, 0.0);
-        if (a.x >= a.y && a.x >= a.z) {
-            if (d.x > 0.0) { coord = float2(-d.z, -d.y) / a.x; }
-            else { face = float2(1.0, 0.0); coord = float2(d.z, -d.y) / a.x; }
-        } else if (a.y >= a.z) {
-            if (d.y > 0.0) { face = float2(2.0, 0.0); coord = float2(d.x, d.z) / a.y; }
-            else { face = float2(0.0, 1.0); coord = float2(d.x, -d.z) / a.y; }
-        } else {
-            if (d.z > 0.0) { face = float2(1.0, 1.0); coord = float2(d.x, -d.y) / a.z; }
-            else { face = float2(2.0, 1.0); coord = float2(-d.x, -d.y) / a.z; }
-        }
-        float extent = 256.0 * exp2(-lod);
-        float2 within = clamp((coord * 0.5 + float2(0.5)) * extent, float2(0.5), float2(extent - 0.5));
-        return (face * extent + within + float2(0.0, 1024.0 - 4.0 * extent)) / float2(768.0, 1008.0);
     }
 
     float3 aces(float3 c) {
@@ -140,42 +71,10 @@ extension Renderer {
         return clamp(outRGB, float3(0.0), float3(1.0));
     }
 
-    float3 scattering(float3 f0, float2 dfg) {
-        float3 single = f0 * dfg.x + float3(dfg.y);
-        float3 average = f0 + (float3(1.0) - f0) * 0.047619;
-        return single / (float3(1.0) - (1.0 - dfg.x - dfg.y) * average);
-    }
-
-    float3 occlusion(float visibility, float3 albedo) {
-        float3 a = 2.0404 * albedo - float3(0.3324);
-        float3 b = -4.7951 * albedo + float3(0.6417);
-        float3 c = 2.7552 * albedo + float3(0.6903);
-        return max(float3(visibility), ((visibility * a + b) * visibility + c) * visibility);
-    }
-
     float4 displayColor(float4 base, float4 options, float tone) {
         float4 color = base;
         if (tone > 0.5) { color = float4(aces(color.rgb), color.a); }
         return float4(encodeColor(color.rgb, options.z), mix(1.0, color.a, options.w));
-    }
-
-    // Depth only. The color and shadow passes consume the same deformed
-    // vertex buffers and instance transforms for this frame.
-    struct DepthVertex {
-        float4 position [[position]];
-    };
-
-    vertex DepthVertex shadowVertex(uint id [[vertex_id]], uint instance [[instance_id]],
-                                    const device float4 *records [[buffer(2)]],
-                                    const device float *vertices [[buffer(0)]],
-                                    constant Draw &draw [[buffer(1)]]) {
-        uint i = id * 10u;
-        uint start = instance * 5u;
-        float4 local = records[start] * vertices[i] + records[start+1u] * vertices[i+1u]
-                     + records[start+2u] * vertices[i+2u] + records[start+3u];
-        DepthVertex result;
-        result.position = draw.shadowClip * (draw.model * local);
-        return result;
     }
 
     float3 lambert(float3 n, float3 visibility, float3 ambient,
@@ -184,6 +83,26 @@ extension Renderer {
         irradiance += colorB * (max(dot(n, toB), 0.0) * visibility.y);
         irradiance += colorC * (max(dot(n, toC), 0.0) * visibility.z);
         return irradiance;
+    }
+
+    """
+
+    // Keep depth texture and comparison sampler requirements out of the
+    // library compiled at renderer creation.
+    public nonisolated static let shadowShader = sharedShader + """
+
+    // Depth only. The color and shadow passes consume the same deformed
+    // vertex buffers and instance transforms for this frame.
+    struct DepthVertex {
+        float4 position [[position]];
+    };
+
+    vertex DepthVertex shadowVertex(MeshVertex input [[stage_in]], constant Draw &draw [[buffer(1)]]) {
+        float3 p = input.position;
+        float4 local = input.axisX * p.x + input.axisY * p.y + input.axisZ * p.z + input.translation;
+        DepthVertex result;
+        result.position = draw.shadowClip * (draw.model * local);
+        return result;
     }
 
     fragment float4 shadowLambertFragment(Surface input [[stage_in]], constant Draw &draw [[buffer(1)]],
@@ -214,6 +133,92 @@ extension Renderer {
         float3 energy = lambert(n, visibility, draw.ambient.rgb, draw.lightDirection.xyz, draw.lightColor.rgb,
                                 draw.direction2.xyz, draw.color2.rgb, draw.direction3.xyz, draw.color3.rgb);
         return displayColor(float4(color.rgb * energy * 0.318309886, color.a), draw.options, draw.eye.w);
+    }
+
+    """
+
+    public nonisolated static let shader = sharedShader + """
+
+    vertex Surface meshVertex(MeshVertex input [[stage_in]], constant Draw &draw [[buffer(1)]]) {
+        float3 p = input.position;
+        float v = input.uv.y;
+        Surface result;
+        float4 axisX = input.axisX;
+        float4 axisY = input.axisY;
+        float4 axisZ = input.axisZ;
+        float4 local = axisX * p.x + axisY * p.y + axisZ * p.z + input.translation;
+        float4 world = draw.model * local;
+        result.view = draw.eye.xyz - world.xyz;
+        result.uv1 = input.uv1;
+        result.position = draw.clip * local;
+        result.color = input.tint;
+        result.uv = float2(input.uv.x, mix(v, 1.0 - v, draw.options.x));
+        float3 n = input.normal;
+        float3 nx = cross(axisY.xyz, axisZ.xyz);
+        float3 ny = cross(axisZ.xyz, axisX.xyz);
+        float3 nz = cross(axisX.xyz, axisY.xyz);
+        n = nx * n.x + ny * n.y + nz * n.z;
+        result.normal = float3(dot(draw.inverseX.xyz, n), dot(draw.inverseY.xyz, n), dot(draw.inverseZ.xyz, n));
+        return result;
+    }
+
+    // Opaque, unlit meshes need only the clip position and base UV. Avoid
+    // evaluating normal transforms or carrying unused attributes to the rasterizer.
+    struct BasicSurface {
+        float4 position [[position]];
+        float2 uv;
+    };
+
+    struct BasicVertex {
+        float3 position [[attribute(0)]];
+        float2 uv [[attribute(2)]];
+    };
+
+    vertex BasicSurface basicVertex(BasicVertex input [[stage_in]], constant Draw &draw [[buffer(1)]]) {
+        BasicSurface result;
+        result.position = draw.clip * float4(input.position, 1.0);
+        float v = input.uv.y;
+        result.uv = float2(input.uv.x, mix(v, 1.0 - v, draw.options.x));
+        return result;
+    }
+
+    fragment float4 basicFragment(BasicSurface input [[stage_in]], constant Draw &draw [[buffer(1)]],
+                                  texture2d<float> image [[texture(0)]], sampler linearSampler [[sampler(0)]]) {
+        float3 color = image.sample(linearSampler, input.uv).rgb * draw.tint.rgb;
+        return float4(encodeColor(color, draw.options.z), 1.0);
+    }
+
+    // Map a world-space direction to a clamped texel in the 3 x 2 cube atlas.
+    float2 environmentUV(float3 d, float lod) {
+        float3 a = abs(d);
+        float2 face = float2(0.0, 0.0);
+        float2 coord = float2(0.0, 0.0);
+        if (a.x >= a.y && a.x >= a.z) {
+            if (d.x > 0.0) { coord = float2(-d.z, -d.y) / a.x; }
+            else { face = float2(1.0, 0.0); coord = float2(d.z, -d.y) / a.x; }
+        } else if (a.y >= a.z) {
+            if (d.y > 0.0) { face = float2(2.0, 0.0); coord = float2(d.x, d.z) / a.y; }
+            else { face = float2(0.0, 1.0); coord = float2(d.x, -d.z) / a.y; }
+        } else {
+            if (d.z > 0.0) { face = float2(1.0, 1.0); coord = float2(d.x, -d.y) / a.z; }
+            else { face = float2(2.0, 1.0); coord = float2(-d.x, -d.y) / a.z; }
+        }
+        float extent = 256.0 * exp2(-lod);
+        float2 within = clamp((coord * 0.5 + float2(0.5)) * extent, float2(0.5), float2(extent - 0.5));
+        return (face * extent + within + float2(0.0, 1024.0 - 4.0 * extent)) / float2(768.0, 1008.0);
+    }
+
+    float3 scattering(float3 f0, float2 dfg) {
+        float3 single = f0 * dfg.x + float3(dfg.y);
+        float3 average = f0 + (float3(1.0) - f0) * 0.047619;
+        return single / (float3(1.0) - (1.0 - dfg.x - dfg.y) * average);
+    }
+
+    float3 occlusion(float visibility, float3 albedo) {
+        float3 a = 2.0404 * albedo - float3(0.3324);
+        float3 b = -4.7951 * albedo + float3(0.6417);
+        float3 c = 2.7552 * albedo + float3(0.6903);
+        return max(float3(visibility), ((visibility * a + b) * visibility + c) * visibility);
     }
 
     fragment float4 meshFragment(Surface input [[stage_in]], constant Draw &draw [[buffer(1)]],

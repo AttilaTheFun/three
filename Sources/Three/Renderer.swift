@@ -191,6 +191,7 @@ public final class Renderer {
             }
         }
         let shadow = casters.isEmpty ? nil : lighting.shadow
+        if shadow != nil, shadowPass == nil { shadowPass = try ShadowPass(device: device) }
         let stride = 512
         guard packets.count <= Int.max / stride else { throw AssetError.sizeOverflow }
         let size = max(1, packets.count) * stride
@@ -297,9 +298,7 @@ public final class Renderer {
             drawCount += 1
         }
 
-        if let shadow {
-            let pass = try shadowPass ?? ShadowPass(device: device, library: library)
-            shadowPass = pass
+        if let shadow, let pass = shadowPass {
             let encoder = try pass.begin(command, size: shadow.mapSize, map: &frame.shadowMap)
             defer { encoder.endEncoding() }
             for i in casters {
@@ -431,7 +430,7 @@ public final class Renderer {
 
     // GeometryData packs float3 into 12 bytes. Describe that storage directly
     // so Metal and the browser use the same fixed-function vertex fetch.
-    private static func vertexDescriptor(instances: Bool) -> MTLVertexDescriptor {
+    static func vertexDescriptor(instances: Bool) -> MTLVertexDescriptor {
         let descriptor = MTLVertexDescriptor()
         descriptor.layouts[0].stride = GeometryData.stride
         for (i, attribute) in GeometryData.attributes.enumerated() {
@@ -461,8 +460,8 @@ public final class Renderer {
             descriptor.rasterSampleCount = key.samples
             descriptor.vertexDescriptor = Self.vertexDescriptor(instances: !key.basic)
             descriptor.vertexFunction = library.makeFunction(name: key.basic ? "basicVertex" : "meshVertex")
-            let fragment = key.receiver ? "shadowLambertFragment" : (key.basic ? "basicFragment" : "meshFragment")
-            descriptor.fragmentFunction = library.makeFunction(name: fragment)
+            descriptor.fragmentFunction = key.receiver ? shadowPass?.receiver
+                : library.makeFunction(name: key.basic ? "basicFragment" : "meshFragment")
             descriptor.depthAttachmentPixelFormat = .depth32Float
             let color = descriptor.colorAttachments[0]!
             color.pixelFormat = key.color

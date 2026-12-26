@@ -4,11 +4,18 @@ import ThreeCore
 /// One single-sample depth attachment per in-flight frame. Receiver
 /// pipelines sample it after the caster encoder ends on the same command.
 @MainActor final class ShadowPass {
+    let receiver: any MTLFunction
     private let pipeline: any MTLRenderPipelineState
     private let depthState: any MTLDepthStencilState
 
-    init(device: any MTLDevice, library: any MTLLibrary) throws {
+    init(device: any MTLDevice) throws {
+        let library = try device.makeLibrary(source: Renderer.shadowShader, options: nil)
+        guard let fragment = library.makeFunction(name: "shadowLambertFragment") else {
+            throw RenderError.unsupported("Shadow receiver", device: device.name)
+        }
+        receiver = fragment
         let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.vertexDescriptor = Renderer.vertexDescriptor(instances: true)
         descriptor.vertexFunction = library.makeFunction(name: "shadowVertex")
         descriptor.depthAttachmentPixelFormat = .depth32Float
         pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
