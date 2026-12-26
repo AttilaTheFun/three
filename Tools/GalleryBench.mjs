@@ -6,11 +6,13 @@ import { execFileSync } from 'node:child_process';
 
 const [url, size = '8192', frames = '60', warmup = '15'] = process.argv.slice(2);
 const terrain = size === 'terrain', fox = size === 'fox', environment = size === 'environment';
-const demo = terrain || fox || environment ? size : 'attractors';
+const scatter = size === 'scatter';
+const demo = terrain || fox || environment || scatter ? size : 'attractors';
 const shadows = fox && process.env.SHADOWS !== '0';
-const count = terrain ? 130050 : fox ? 3 : environment ? 6000 : Number(size), samples = Number(frames), warm = Number(warmup);
+const count = terrain ? 130050 : fox ? 3 : environment ? 6000 : scatter ? 2000 : Number(size);
+const samples = Number(frames), warm = Number(warmup);
 if (!url || ![count, samples, warm].every(n => Number.isSafeInteger(n) && n > 0) || count > 262144)
-    throw Error('Usage: node Tools/GalleryBench.mjs URL [terrain, fox, environment or particles 1..262144] [samples] [warmup]');
+    throw Error('Usage: node Tools/GalleryBench.mjs URL [terrain, fox, environment, scatter or particles 1..262144] [samples] [warmup]');
 const { commit } = JSON.parse(readFileSync('Compatibility/upstream.json'));
 function upstream(path) {
     return execFileSync('curl', ['-fsSL', '--retry', '2',
@@ -20,7 +22,8 @@ function upstream(path) {
 
 // Keep the actual TSL init, compute and draw. Remove debug helpers, inspector
 // and camera input from the timed reference. Use the same fixed camera and seeds.
-const source = fox || environment ? null : upstream(terrain ? 'examples/webgl_geometry_terrain_raycast.html'
+const source = fox || environment ? null : upstream(scatter ? 'examples/webgl_instancing_scatter.html'
+                                : terrain ? 'examples/webgl_geometry_terrain_raycast.html'
                                 : 'examples/webgpu_tsl_compute_attractors_particles.html');
 function section(start, end) {
     const a = source.indexOf(start), b = source.indexOf(end, a);
@@ -75,6 +78,28 @@ scene.add(marker);
 renderer.setAnimationLoop(() => renderer.render(scene,camera));`;
 }
 
+// Preserve the original sample, lifecycle and transform updates. Replace the
+// wall clock with the frame counter and share the seeded sequence with Swift.
+function scatterScene() {
+    const code = `import { MeshSurfaceSampler } from './math/MeshSurfaceSampler.js';
+import { GLTFLoader } from './loaders/GLTFLoader.js';
+THREE.MathUtils.seededRandom(2026);
+${section('const api =', 'const loader =')}
+const gltf = await new GLTFLoader().loadAsync('./Flower.glb');
+${section('const _stemMesh =', 'init();')}
+const ${section('camera = new THREE.', 'scene = new THREE.Scene()')}
+${section('scene.background =', 'const gui =')}
+${section('function resample()', 'function onWindowResize()')}
+let frame = 0;
+${section('function render()', '</script>')}
+renderer.setAnimationLoop(render);`;
+    if (!code.includes('Date.now() * 0.001') || !code.includes('.setWeightAttribute('))
+        throw Error('Check upstream scatter timing and sampler');
+    return code.replaceAll('Math.random()', 'THREE.MathUtils.seededRandom()')
+        .replace('.setWeightAttribute(', '.setRandomGenerator(THREE.MathUtils.seededRandom).setWeightAttribute(')
+        .replace('Date.now() * 0.001', 'frame++ / 60');
+}
+
 function foxScene() {
     return 'const shadows = ' + shadows + ';\n' + readFileSync(new URL('./GalleryFox.mjs', import.meta.url), 'utf8');
 }
@@ -84,17 +109,19 @@ const html = `<style>body{margin:0}</style><script type="importmap">
 <script type="module">
 import * as THREE from 'three/webgpu';
 const scene = new THREE.Scene();
-const renderer = new THREE.WebGPURenderer({antialias:false});
+const renderer = new THREE.WebGPURenderer({antialias:${scatter}});
 renderer.setSize(innerWidth, innerHeight);
 renderer.setClearColor('#000000');
 document.body.appendChild(renderer.domElement);
 await renderer.init();
 if (!renderer.backend.isWebGPUBackend) throw Error('Expected WebGPU');
-${terrain ? terrainScene() : fox ? foxScene() : environment ? environmentScene() : particleScene()}
+${terrain ? terrainScene() : fox ? foxScene() : environment ? environmentScene() : scatter ? scatterScene() : particleScene()}
 </script>`;
 const modules = new Map();
-if (fox) {
-    modules.set('Fox.glb', readFileSync('Examples/Gallery/Sources/Gallery/Assets/Fox.glb'));
+if (scatter) modules.set('math/MeshSurfaceSampler.js', upstream('examples/jsm/math/MeshSurfaceSampler.js'));
+if (fox || scatter) {
+    const name = fox ? 'Fox.glb' : 'Flower.glb';
+    modules.set(name, readFileSync('Examples/Gallery/Sources/Gallery/Assets/' + name));
     for (const file of ['loaders/GLTFLoader.js', 'utils/SkeletonUtils.js', 'utils/BufferGeometryUtils.js'])
         modules.set(file, upstream('examples/jsm/' + file));
 }

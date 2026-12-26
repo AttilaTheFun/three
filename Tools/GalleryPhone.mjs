@@ -18,6 +18,7 @@ export function writeBundle(path, site, {config, schedule, html, modules, instal
         mkdirSync(dirname(join(path, name)), {recursive: true});
         write(name, data);
     }
+    if (config.demo === 'scatter') write('Flower.md', readFileSync('ThirdParty/Flower.md'));
     if (config.demo === 'fox') write('Fox.md', readFileSync('ThirdParty/Fox.md'));
     write('Three.js-LICENSE.txt', readFileSync('ThirdParty/Three.js-LICENSE'));
 

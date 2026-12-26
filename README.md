@@ -24,6 +24,8 @@ Compare [HDR environments](Fixtures/Environment/README.md) with `ISO_THREE_DEMO=
 
 Switch to [Selective bloom](Fixtures/Bloom/README.md) with `ISO_THREE_DEMO=bloom` to try the glow and exposure controls on desktop browsers or native builds. Small browser windows show a compatibility notice.
 
+Choose [Flower scatter](Fixtures/Scatter/README.md) to compare area and UV-weighted placement of 2,000 flowers on a torus knot.
+
 Set `ISO_THREE_DEMO=instances` to run [dynamic instancing](Fixtures/Instances/README.md) or `ISO_THREE_DEMO=lighting` for the orthographic transparency test.
 
 Set `ISO_THREE_DEMO=fox` for [Multiple animations](Fixtures/Fox/README.md). Watch three independently animated foxes or choose a clip to synchronize them.
