@@ -25,6 +25,8 @@ public final class InstancedMesh: Mesh {
         return Matrix4(records[i], records[i+1], records[i+2], records[i+3])
     }
 
+    /// Replaces the transform for one instance. The index must be in 0..<count.
+    /// The transform must preserve orientation, so reflections and zero scale throw.
     public func setMatrixAt(_ index: Int, _ matrix: Matrix4) throws {
         guard (0..<count).contains(index) else { throw AssetError.invalidAttribute("Instance index") }
         guard matrix.determinant3 > 0 else { throw AssetError.invalidAttribute("Instance orientation") }
@@ -36,6 +38,7 @@ public final class InstancedMesh: Mesh {
         bounds = nil
     }
 
+    /// Sets the linear RGB multiplier for the instance at the given zero-based index.
     public func setColorAt(_ index: Int, _ color: Vector3) throws {
         guard (0..<count).contains(index) else { throw AssetError.invalidAttribute("Instance index") }
         records[index * 5 + 4] = SIMD4(color, 1)

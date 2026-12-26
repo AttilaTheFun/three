@@ -35,6 +35,9 @@ PREFETCH
     await boot({canvas: document.getElementById("canvas"), wasmURL: "./app/app.wasm",
                 rendererName: "dom", bundleIdentifier: "com.LoganShire.Three.Site",
                 bundleName: "Three", bundleVersion: "VERSION", fonts: null});
+    window.addEventListener("hashchange", () => {
+      window.dispatchEvent(new CustomEvent("iso:openurl", { detail: location.href }));
+    });
     loading.remove();
   } catch (error) {
     loading.querySelector("p").textContent = "Couldn’t start Three. " + error.message;

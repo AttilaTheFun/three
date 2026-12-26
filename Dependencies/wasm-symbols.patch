@@ -1,0 +1,39 @@
+--- a/swift/toolchains/swift_toolchain.bzl
++++ b/swift/toolchains/swift_toolchain.bzl
+@@ -263,19 +263,33 @@
+         ),
+     ]
+     if sdkroot:
++        wasm = target_triples.str(target_triple).startswith("wasm32-")
+         action_configs.append(
+             ActionConfigInfo(
+                 actions = all_compile_action_names() + [
+                     SWIFT_ACTION_DUMP_AST,
+                     SWIFT_ACTION_PRECOMPILE_C_MODULE,
+-                    SWIFT_ACTION_SYMBOL_GRAPH_EXTRACT,
+-                ],
++                ] + ([] if wasm else [SWIFT_ACTION_SYMBOL_GRAPH_EXTRACT]),
+                 configurators = [
+                     add_arg("-Xwrapped-swift=-sdk=" + sdkroot) if os == "windows" else add_arg("-sdk", sdkroot),
+                 ],
+             ),
+         )
+-
++
++        # The WASI standard library is in the SDK bundle, outside the host
++        # toolchain. Only pass its resource directory to symbolgraph-extract.
++        if wasm:
++            action_configs.append(
++                ActionConfigInfo(
++                    actions = [SWIFT_ACTION_SYMBOL_GRAPH_EXTRACT],
++                    configurators = [add_arg("-Xwrapped-swift=-sdk=" + sdkroot)] + [
++                        add_arg(opt)
++                        for opt in additional_swiftc_copts
++                        if opt.startswith("-Xwrapped-swift=-resource-dir=")
++                    ],
++                ),
++            )
++
+         if os and xctest_version:
+             action_configs.append(
+                 ActionConfigInfo(

@@ -148,6 +148,9 @@ func checkSite(root: String, url: String, output: String) throws {
     }
     func visit(_ path: String, expecting labels: [String]) throws {
         _ = try request(root + "/url", ["url": url + path])
+        try expect(labels, at: path)
+    }
+    func expect(_ labels: [String], at path: String) throws {
         for _ in 0..<100 {
             Thread.sleep(forTimeInterval: 0.2)
             let result = try request(root + "/execute/sync", ["script": "return document.body.innerText", "args": []])
@@ -207,10 +210,45 @@ func checkSite(root: String, url: String, output: String) throws {
     }
     try visit("quick-start/index.html", expecting: ["Draw a textured cube", "final class CubeDemo"])
     try checkHighlighting(type: "CubeDemo")
-    try visit("documentation/index.html", expecting: ["Scenes and cameras", "mesh = try InstancedMesh"])
+    func choose(_ label: String) throws {
+        let script = """
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+            const node = walker.currentNode;
+            if (node.data.trim() !== arguments[0]) continue;
+            node.parentElement.scrollIntoView({ block: "nearest" });
+            const rect = node.parentElement.getBoundingClientRect();
+            return [rect.x + rect.width / 2, rect.y + rect.height / 2];
+        }
+        return [];
+        """
+        guard let p = try request(root + "/execute/sync", ["script": script, "args": [label]]) as? [Double],
+              p.count == 2 else { throw CaptureError.invalidResponse("Missing button " + label) }
+        for action in ["mousePressed", "mouseReleased"] {
+            try command("Input.dispatchMouseEvent", [
+                "type": action, "x": p[0], "y": p[1], "button": "left", "clickCount": 1,
+            ])
+        }
+    }
+    try visit("documentation/index.html", expecting: ["Scenes and cameras", "Browse +", "PerspectiveCamera"])
+    try choose("Browse +")
+    try expect(["Instancing", "RenderTarget"], at: "phone menu")
+    try choose("Instancing")
+    try expect(["mesh = try InstancedMesh"], at: "instancing")
     try checkHighlighting(type: "InstancedMesh")
+    try command("Emulation.setDeviceMetricsOverride", [
+        "width": 1300, "height": 960, "deviceScaleFactor": 1, "mobile": false,
+    ])
+    try visit("documentation/index.html#RenderTarget", expecting: ["init(frame: MetalViewFrame)", "import ThreeIsomer"])
+    _ = try request(root + "/execute/sync", ["script": "document.querySelector('input').focus()", "args": []])
+    try command("Input.insertText", ["text": "setMatrixAt"])
+    try expect(["InstancedMesh", "setMatrixAt"], at: "member search")
+    try choose("setMatrixAt")
+    try expect(["← InstancedMesh", "func setMatrixAt", "preserve orientation"], at: "member")
     try visit("examples/index.html", expecting: ["Littlest Tokyo", "Textured cube", "10,000 instances",
-                                                "Lighting and blending", "Embedded GLB"])
+                                                "Lighting and blending", "Embedded GLB", "Pause"])
+    try choose("Textured cube")
+    try expect(["procedural wood texture"], at: "cube example")
 }
 
 func capture(url: String, output: String, reference: String? = nil, center: [UInt8] = [], site: Bool = false) throws {

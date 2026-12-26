@@ -6,18 +6,20 @@ import Three
 import ThreeIsomer
 import SwiftUI
 
-private let repository = "https://github.com/AttilaTheFun/three"
+let repository = "https://github.com/AttilaTheFun/three"
 
-private enum Page: String {
+enum Page: String {
     case home = "", quickStart = "quick-start", documentation, examples
 }
 
-private struct Address {
+struct Address {
     let page: Page
     let root: URL
+    let selection: String
     let version = ProcessInfo.processInfo.environment["ISOMER_BUNDLE_SHORT_VERSION"] ?? ""
 
     init(_ location: URL) {
+        selection = location.fragment ?? ""
         let directory = URL(string: "./", relativeTo: location)!.absoluteURL
         page = Page(rawValue: directory.lastPathComponent) ?? .home
         root = page == .home ? directory : URL(string: "../", relativeTo: directory)!.absoluteURL
@@ -143,28 +145,35 @@ private struct SitePage: View {
             let side = compact ? min(width, 470) : width * 0.575
             ZStack {
                 paper
-                ScrollView {
+                if site.page == .documentation || site.page == .examples {
                     VStack(spacing: 0) {
                         header(width)
-                        if site.page == .home {
-                            if compact {
-                                TokyoPreview(site: site, side: side, visible: visible, ink: ink, dark: dark)
-                                introduction(width, compact: true).padding(.vertical, 26)
-                            } else {
-                                HStack(spacing: 0) {
-                                    introduction(width - side, compact: false)
-                                    TokyoPreview(site: site, side: side, visible: visible, ink: ink, dark: dark)
-                                }.padding(.vertical, 15)
-                            }
-                        } else {
-                            guide(width: min(width, 830)).padding(.vertical, 36)
-                        }
-                        footer(width < 525)
+                        BrowserPage(site: site, width: width, ink: ink, accent: accent)
                     }.frame(width: width)
-                    .frame(maxWidth: .infinity)
-                }
-                .onScrollGeometryChange(for: Bool.self, of: { $0.contentOffset.y < side + 100 }) { _, showing in
-                    visible = showing
+                } else {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            header(width)
+                            if site.page == .home {
+                                if compact {
+                                    TokyoPreview(site: site, side: side, visible: visible, ink: ink, dark: dark)
+                                    introduction(width, compact: true).padding(.vertical, 26)
+                                } else {
+                                    HStack(spacing: 0) {
+                                        introduction(width - side, compact: false)
+                                        TokyoPreview(site: site, side: side, visible: visible, ink: ink, dark: dark)
+                                    }.padding(.vertical, 15)
+                                }
+                            } else {
+                                guide(width: min(width, 830)).padding(.vertical, 36)
+                            }
+                            footer(width < 525)
+                        }.frame(width: width)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .onScrollGeometryChange(for: Bool.self, of: { $0.contentOffset.y < side + 100 }) { _, showing in
+                        visible = showing
+                    }
                 }
             }
         }.foregroundColor(ink)
@@ -175,61 +184,24 @@ private struct SitePage: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    private func example(_ title: String, _ detail: String, _ demo: String, _ file: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            heading(title)
-            Text(detail)
-            HStack(spacing: 25) {
-                link("Run example →", "app/?ISO_THREE_DEMO=" + demo)
-                link("View Swift", repository + "/blob/main/Examples/Gallery/Sources/Gallery/" + file + ".swift")
-            }
-            line
-        }
-    }
-
     private func guide(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 22) {
-            if site.page == .quickStart {
-                heading("Quick Start", size: 40)
-                Text("Add Three to your app in Xcode with File → Add Package Dependencies. Use the repository URL below and select the Three library.")
-                Code(text: Text(verbatim: repository + ".git"))
-                heading("Draw a textured cube")
-                Text("Create the scene once. Place the camera two units in front of the cube, then update its aspect ratio and the cube’s rotation each frame.")
-                Source(url: site.url("CubeDemo.txt"))
-                Text("Pass a texture to CubeDemo and call draw from your render loop. With Isomer’s MetalView, add the ThreeIsomer library and use try RenderTarget(frame: frame) for each frame.")
-                link("Open the cube →", "app/?ISO_THREE_DEMO=cube", size: 16)
-                link("Read the full Swift source ↗", repository + "/blob/main/Examples/Gallery/Sources/Gallery/CubeDemo.swift")
-            } else if site.page == .documentation {
-                heading("Documentation", size: width < 400 ? 34 : 40)
-                heading("Scenes and cameras")
-                Text("Add meshes, lights and groups to a Scene. A PerspectiveCamera uses a vertical field of view in degrees. Use an OrthographicCamera for a view where distance doesn’t change the size of an object.")
-                link("Scene and camera example →", "quick-start/")
-                heading("Geometry and materials")
-                Text("Geometry supplies the vertices and indices. MeshBasicMaterial displays a texture without lighting. MeshLambertMaterial responds to ambient and directional lights.")
-                heading("Instancing")
-                Text("Share one geometry and material across thousands of copies. This excerpt from the instancing example creates one mesh and positions its lights.")
-                Source(url: site.url("InstancesDemo.txt"))
-                link("See 10,000 instances →", "app/?ISO_THREE_DEMO=instances")
-                heading("Models and animation")
-                Text("The gallery loads a binary glTF model with embedded textures. AnimationMixer plays its linear animation clip. Littlest Tokyo uses a prefiltered environment for lighting and a separate sky texture.")
-                link("Read the Tokyo loader ↗", repository + "/blob/main/Examples/Gallery/Sources/Gallery/ModelDemo.swift")
-                link("Supported features and limits ↗", repository + "#draw-a-scene")
-            } else {
-                heading("Examples", size: 40)
-                Text("Run each example in a WebGPU browser or follow the link to its Swift source.")
-                example("Littlest Tokyo", "Orbit Glen Fox’s animated model and pause the passing tram.", "tokyo", "ModelDemo")
-                example("Textured cube", "Follow a procedural wood texture as the cube rotates.", "cube", "CubeDemo")
-                example("10,000 instances", "Watch one mesh animate across a grid of colored boxes.", "instances", "InstancesDemo")
-                example("Lighting and blending", "Compare transparent layers over a lit green surface.", "lighting", "LightingDemo")
-                example("Embedded GLB", "Inspect a four-color PNG loaded from a binary glTF file.", "glb", "ModelDemo")
-            }
+            heading("Quick Start", size: 40)
+            Text("Add Three to your app in Xcode with File → Add Package Dependencies. Use the repository URL below and select the Three library.")
+            Code(text: Text(verbatim: repository + ".git"))
+            heading("Draw a textured cube")
+            Text("Create the scene once. Place the camera two units in front of the cube, then update its aspect ratio and the cube’s rotation each frame.")
+            Source(url: site.url("CubeDemo.txt"))
+            Text("Pass a texture to CubeDemo and call draw from your render loop. With Isomer’s MetalView, add the ThreeIsomer library and use try RenderTarget(frame: frame) for each frame.")
+            link("Open the cube →", "app/?ISO_THREE_DEMO=cube", size: 16)
+            link("Read the full Swift source ↗", repository + "/blob/main/Examples/Gallery/Sources/Gallery/CubeDemo.swift")
         }
         .font(.system(size: 17)).lineSpacing(5)
         .frame(width: width, alignment: .leading)
     }
 }
 
-private struct Code: View {
+struct Code: View {
     let text: Text
     var body: some View {
         ScrollView(.horizontal) {
@@ -240,22 +212,22 @@ private struct Code: View {
     }
 }
 
-private struct Source: View {
+struct Source: View {
     let url: URL
     @Environment(\.colorScheme) private var scheme
     @State private var contents = "Loading Swift…"
 
     var body: some View {
-        Code(text: SwiftHighlighter.text(contents, dark: scheme == .dark)).task {
+        Code(text: SwiftHighlighter.text(contents, dark: scheme == .dark)).task(id: url) {
             do {
                 let (data, _) = try await URLSession.shared.data(from: url)
-                contents = String(decoding: data, as: UTF8.self)
-            } catch { contents = "Couldn’t load the Swift example." }
+                if !Task.isCancelled { contents = String(decoding: data, as: UTF8.self) }
+            } catch { if !Task.isCancelled { contents = "Couldn’t load the Swift example." } }
         }
     }
 }
 
-private struct TokyoPreview: View {
+struct TokyoPreview: View {
     let site: Address
     let side: CGFloat
     let visible: Bool

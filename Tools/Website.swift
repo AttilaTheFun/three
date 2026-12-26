@@ -36,25 +36,32 @@ for (path, title) in [("", "3D graphics for Swift"), ("quick-start", "Quick Star
 }
 // Excerpts come from the same Swift files that were just compiled into the gallery.
 let sources = URL(fileURLWithPath: "Examples/Gallery/Sources/Gallery")
-for (demo, start, end) in [("CubeDemo", "import Three", "    ///"),
-                            ("InstancesDemo", "        let material =", "        var seed:")] {
+for (name, demo, start, end) in [
+    ("CubeDemo", "CubeDemo", "import Three", "    ///"),
+    ("scenes", "CubeDemo", "    let scene =", "    func update"),
+    ("materials", "LightingDemo", "        let box =", "        func layer"),
+    ("instancing", "InstancesDemo", "        let material =", "        var seed:"),
+    ("models", "ModelDemo", "        let data = try await GalleryAssets.load", "        if tokyo {"),
+    ("rendering", "CubeDemo", "    func draw", "    ///"),
+] {
     let source = try String(contentsOf: sources.appendingPathComponent(demo + ".swift"), encoding: .utf8)
     guard let from = source.range(of: start), let to = source.range(of: end, range: from.upperBound..<source.endIndex) else {
         fatalError("Missing website example in " + demo)
     }
     var example = String(source[from.lowerBound..<to.lowerBound])
-    if demo == "CubeDemo" {
+    if name == "CubeDemo" {
         example = example.trimmingCharacters(in: .newlines) + "\n}"
     } else {
-        example = example.split(separator: "\n").map { String($0.dropFirst(8)) }.joined(separator: "\n")
+        let indent = start.prefix { $0 == " " }.count
+        example = example.split(separator: "\n").map { String($0.dropFirst(indent)) }.joined(separator: "\n")
     }
-    try example.write(to: site.appendingPathComponent(demo + ".txt"), atomically: true, encoding: .utf8)
+    try example.write(to: site.appendingPathComponent(name + ".txt"), atomically: true, encoding: .utf8)
 }
 try files.copyItem(at: URL(fileURLWithPath: ".github/icon.png"), to: site.appendingPathComponent("icon.png"))
 try files.copyItem(at: poster, to: site.appendingPathComponent("tokyo.png"))
 try files.copyItem(at: app.resolvingSymlinksInPath(), to: site.appendingPathComponent("app"))
 for name in ["app/index.html", "app/app.wasm", "app/assets/Tokyo.glb", "app/assets/Daylight.png",
-             "app/assets/Sky.png", "app/assets/Credits.md", "app/runtime/boot.js"] {
+             "app/assets/reference.json", "app/assets/Sky.png", "app/assets/Credits.md", "app/runtime/boot.js"] {
     guard files.isReadableFile(atPath: site.appendingPathComponent(name).path) else {
         print("Missing site file " + name)
         exit(1)

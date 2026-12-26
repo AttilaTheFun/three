@@ -1,6 +1,8 @@
 import Metal
 import ThreeCore
 
+/// Encodes a scene into Metal command buffers. Reuse the renderer across
+/// frames to share pipelines, textures and geometry on the same device.
 @MainActor
 public final class Renderer {
     public let device: any MTLDevice
@@ -80,6 +82,8 @@ public final class Renderer {
         environment = texture
     }
 
+    /// Submits an interactive frame and presents its drawable when supplied.
+    /// Returns false if all frame slots are busy. Use capture for a frame that must be submitted.
     @discardableResult
     public func render(_ scene: Scene, camera: Camera, into target: RenderTarget) throws -> Bool {
         try slots.interactive { (lease: consuming FrameLease) in
