@@ -90,13 +90,14 @@ enum AppleCapture {
         try report.write(to: url, atomically: true, encoding: .utf8)
     }
 
-    static func capture(at directory: String, queue: any MTLCommandQueue, tokyo: Bool) async throws {
+    static func capture(at directory: String, queue: any MTLCommandQueue, demo: String) async throws {
         let folder = try folder(directory)
         let renderer = try Renderer(device: queue.device)
         let cube = try CubeDemo(texture: CubeDemo.crate())
-        let model = tokyo ? try await ModelDemo(page: nil, tokyo: true) : nil
+        let model = demo == "tokyo" ? try await ModelDemo(page: nil, tokyo: true) : nil
         try model?.prepare(renderer: renderer)
-        let prefix = tokyo ? "tokyo" : "cube"
+        let terrain = demo == "terrain" ? try TerrainDemo() : nil
+        let prefix = model != nil ? "tokyo" : (terrain != nil ? "terrain" : "cube")
         for time in [0, 1] {
             let target = try RenderTarget.offscreen(queue: queue, width: 512, height: 512)
             guard let command = queue.makeCommandBuffer(), let texture = target.pass.colorAttachments[0].texture else {
@@ -105,6 +106,11 @@ enum AppleCapture {
             if let model {
                 try model.update(time: Double(time), target: target)
                 try renderer.encode(model.model.scene, camera: model.camera, into: target, commandBuffer: command)
+            } else if let terrain {
+                // Exercise the nearest of four intersections in the second capture.
+                if time == 1 { terrain.pick([0.75, 0.6]) }
+                terrain.prepare(target)
+                try renderer.encode(terrain.scene, camera: terrain.camera, into: target, commandBuffer: command)
             } else {
                 cube.update(time: Double(time), width: target.width, height: target.height)
                 try renderer.encode(cube.scene, camera: cube.camera, into: target, commandBuffer: command)

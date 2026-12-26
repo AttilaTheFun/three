@@ -8,11 +8,20 @@ import SwiftUI
 import Three
 import ThreeIsomer
 
+extension TerrainDemo {
+    func prepare(_ target: RenderTarget) {
+        camera.aspect = Float(target.width) / Float(target.height)
+        target.pass.colorAttachments[0].clearColor = MTLClearColorMake(191.0/255, 209.0/255, 229.0/255, 1)
+    }
+}
+
 @MainActor
 final class GalleryScene {
     private var probe: RenderProbe?
     private var renderer: Renderer?
     private var instances: InstancesDemo?
+    private(set) var attractors: AttractorsDemo?
+    private(set) var terrain: TerrainDemo?
     private var lighting: LightingDemo?
     private(set) var model: ModelDemo?
     private var loading = false
@@ -98,11 +107,21 @@ final class GalleryScene {
                     } catch { loadError = error }
                 }
                 #endif
+            } else if demo == "attractors" {
+                let count = environment["ISO_THREE_COUNT"].flatMap(Int.init) ?? 262144
+                guard (1...262144).contains(count) else {
+                    throw RenderError.invalidTarget("Use 1 to 262144 particles")
+                }
+                attractors = try AttractorsDemo(device: frame.device, format: frame.texture.pixelFormat,
+                                                count: count, packed: environment["ISO_THREE_BATCH"] != "1")
             } else if showModel {
                 renderer = try Renderer(device: frame.device)
             } else if environment["ISO_THREE_DEMO"] == "instances" {
                 renderer = try Renderer(device: frame.device)
                 instances = try InstancesDemo(count: environment["ISO_THREE_COUNT"] == "1000" ? 1000 : 10000)
+            } else if demo == "terrain" {
+                renderer = try Renderer(device: frame.device)
+                terrain = try TerrainDemo()
             } else if environment["ISO_THREE_DEMO"] == "lighting" {
                 renderer = try Renderer(device: frame.device)
                 lighting = try LightingDemo()
@@ -124,9 +143,9 @@ final class GalleryScene {
                             if let launch = self.environment["ISO_THREE_LAUNCH"].flatMap(Double.init) {
                                 try AppleCapture.firstFrame(at: folder, launch: launch)
                             }
-                            try await AppleCapture.capture(at: folder, queue: queue, tokyo: self.demo == "tokyo")
+                            try await AppleCapture.capture(at: folder, queue: queue, demo: self.demo)
                             if proof && self.demo == "tokyo" {
-                                try await AppleCapture.capture(at: folder, queue: queue, tokyo: false)
+                                try await AppleCapture.capture(at: folder, queue: queue, demo: "cube")
                             }
                             if self.environment["ISO_THREE_BENCHMARK"] == "1" {
                                 try await AppleCapture.benchmark(at: folder, queue: queue)
@@ -152,6 +171,13 @@ final class GalleryScene {
         }
         else if let instances, let renderer {
             try instances.draw(time: time, target: target, renderer: renderer)
+        }
+        else if let attractors {
+            try attractors.draw(target)
+        }
+        else if let terrain, let renderer {
+            terrain.prepare(target)
+            try renderer.render(terrain.scene, camera: terrain.camera, into: target)
         }
         else if let lighting, let renderer {
             try renderer.render(lighting.scene, camera: lighting.camera, into: target)
@@ -184,6 +210,47 @@ struct Gallery: App {
             catch { failure = String(describing: error) }
         }
         .ignoresSafeArea()
+    }
+
+    private func orbitSurface(size: CGSize) -> some View {
+        let orbit = DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                let d = value.translation
+                scene.attractors?.orbit([Float(d.width), Float(d.height)], ended: false)
+                scene.terrain?.orbit([Float(d.width), Float(d.height)], ended: false)
+            }
+            .onEnded { value in
+                let d = value.translation
+                scene.attractors?.orbit([Float(d.width), Float(d.height)], ended: true)
+                scene.terrain?.orbit([Float(d.width), Float(d.height)], ended: true)
+                // The DOM host supplies translation only. A zero size selects
+                // the center ray, as does releasing an orbit on Apple.
+                if abs(d.width) < 3, abs(d.height) < 3, size.width > 0, size.height > 0 {
+                    let x = Float(value.location.x / size.width)
+                    let y = Float(value.location.y / size.height)
+                    scene.terrain?.pick([2 * x - 1, 1 - 2 * y])
+                } else {
+                    scene.terrain?.pick(.zero)
+                }
+            }
+        let zoom = MagnificationGesture()
+            .onChanged {
+                scene.attractors?.magnify(Float($0), ended: false)
+                scene.terrain?.magnify(Float($0), ended: false)
+            }
+            .onEnded {
+                scene.attractors?.magnify(Float($0), ended: true)
+                scene.terrain?.magnify(Float($0), ended: true)
+            }
+        // Keep both gestures on one DOM element so pointer capture retains the drag.
+        return surface.contentShape(Rectangle()).gesture(orbit.simultaneously(with: zoom))
+    }
+
+    @State private var spin: Float = 2.75
+
+    private func changeSpin(_ delta: Float) {
+        spin = min(10, max(0, spin + delta))
+        scene.attractors?.spin = spin
     }
 
     private func control(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
@@ -244,6 +311,31 @@ struct Gallery: App {
                         Color(red: 0.88, green: 0.91, blue: 0.92).ignoresSafeArea()
                         ProgressView("Loading scene…")
                     }
+                } else if scene.demo == "attractors" {
+                    orbitSurface(size: .zero)
+                    if scene.showsControls {
+                        HStack(spacing: 4) {
+                            control("arrow.counterclockwise", "Reset particles") { scene.attractors?.needsReset = true }
+                            control("minus", "Decrease spin") { changeSpin(-0.25) }
+                            Text("Spin " + String(spin)).font(.system(size: 14, weight: .semibold))
+                            control("plus", "Increase spin") { changeSpin(0.25) }
+                            control(paused ? "play.fill" : "pause.fill", paused ? "Play" : "Pause") {
+                                paused.toggle()
+                                scene.attractors?.paused = paused
+                            }
+                        }
+                        .foregroundColor(.white)
+                        .padding(6)
+                        .background(RoundedRectangle(cornerRadius: 20).fill(Color(red: 0.10, green: 0.10, blue: 0.14).opacity(0.94)))
+                        .padding(.bottom, 16)
+                    }
+                } else if scene.demo == "terrain" {
+                    #if os(WASI)
+                    orbitSurface(size: .zero)
+                    #else
+                    GeometryReader { proxy in orbitSurface(size: proxy.size) }
+                        .ignoresSafeArea()
+                    #endif
                 } else if scene.interactive {
                     surface
                         .contentShape(Rectangle())

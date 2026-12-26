@@ -1,0 +1,198 @@
+import Foundation
+import Metal
+import Three
+
+/// Three.js r188 webgpu_tsl_compute_attractors_particles. The Metal kernels
+/// implement the example's TSL nodes. See ThirdParty/Three.js-LICENSE.
+@MainActor
+final class AttractorsDemo {
+    let camera = PerspectiveCamera(fov: 25, near: 0.1, far: 100)
+    let count: Int
+    // Keep the index buffer small while amortizing the per-instance work of
+    // software WebGPU. The final batch clips any unused quads.
+    private let batch: Int
+    var paused = false
+    var spin: Float = 2.75
+    var needsReset = true
+    private let initialize, advance: any MTLComputePipelineState
+    private let particles: any MTLRenderPipelineState
+    private let positions, velocities, indices: any MTLBuffer
+    private var azimuth = atan2(Float(3), 8)
+    private var elevation = atan2(Float(5), Float(73).squareRoot())
+    private var radius = Float(98).squareRoot()
+    private var drag = SIMD2<Float>.zero
+    private var pinch: Float = 1
+
+    init(device: any MTLDevice, format: MTLPixelFormat, count: Int, packed: Bool) throws {
+        batch = packed ? min(1024, count) : 1
+        self.count = count
+        let library = try device.makeLibrary(source: Self.shader, options: nil)
+        guard let seed = library.makeFunction(name: "seedParticles"),
+              let step = library.makeFunction(name: "stepParticles") else {
+            throw RenderError.commandFailed("Particle kernels unavailable")
+        }
+        initialize = try device.makeComputePipelineState(function: seed)
+        advance = try device.makeComputePipelineState(function: step)
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.vertexFunction = library.makeFunction(name: "spriteVertex")
+        descriptor.fragmentFunction = library.makeFunction(name: "spriteFragment")
+        let color = descriptor.colorAttachments[0]!
+        color.pixelFormat = format
+        color.isBlendingEnabled = true
+        color.sourceRGBBlendFactor = .one
+        color.destinationRGBBlendFactor = .one
+        color.destinationAlphaBlendFactor = .one
+        particles = try device.makeRenderPipelineState(descriptor: descriptor)
+        let bytes = count * MemoryLayout<SIMD4<Float>>.stride
+        var order = [UInt16]()
+        for i in 0..<batch {
+            let a = UInt16(4 * i)
+            order += [a, a + 1, a + 2, a + 2, a + 1, a + 3]
+        }
+        guard let p = device.makeBuffer(length: bytes, options: .storageModePrivate),
+              let v = device.makeBuffer(length: bytes, options: .storageModePrivate),
+              let quad = order.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: []) })
+        else { throw RenderError.commandFailed("Particle buffer allocation") }
+        positions = p
+        velocities = v
+        indices = quad
+    }
+
+    func orbit(_ offset: SIMD2<Float>, ended: Bool) {
+        let delta = (offset - drag) * 0.008
+        azimuth -= delta.x
+        elevation = min(1.55, max(-1.55, elevation + delta.y))
+        drag = ended ? .zero : offset
+    }
+
+    func magnify(_ value: Float, ended: Bool) {
+        guard value > 0 else { return }
+        radius = min(50, max(0.1, radius * pinch / value))
+        pinch = ended ? 1 : value
+    }
+
+    private func dispatch(_ pipeline: any MTLComputePipelineState, command: any MTLCommandBuffer) throws {
+        guard let encoder = command.makeComputeCommandEncoder() else {
+            throw RenderError.commandFailed("Particle compute encoder")
+        }
+        encoder.setComputePipelineState(pipeline)
+        encoder.setBuffer(positions, offset: 0, index: 0)
+        encoder.setBuffer(velocities, offset: 0, index: 1)
+        if pipeline === advance {
+            var strength = spin
+            encoder.setBytes(&strength, length: 4, index: 2)
+        }
+        encoder.dispatchThreads(MTLSize(width: count, height: 1, depth: 1),
+                                threadsPerThreadgroup: MTLSize(width: 64, height: 1, depth: 1))
+        encoder.endEncoding()
+    }
+
+    func draw(_ target: RenderTarget) throws {
+        camera.aspect = Float(target.width) / Float(target.height)
+        let horizontal = radius * cos(elevation)
+        camera.position = [horizontal * sin(azimuth), radius * sin(elevation), horizontal * cos(azimuth)]
+        camera.lookAt(.zero)
+        camera.updateMatrixWorld()
+        guard let command = target.queue.makeCommandBuffer(), let view = camera.matrixWorld.invertedAffine()
+        else { throw RenderError.commandFailed("Particle frame") }
+        if needsReset { try dispatch(initialize, command: command) }
+        if !paused { try dispatch(advance, command: command) }
+        target.pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
+        guard let encoder = command.makeRenderCommandEncoder(descriptor: target.pass) else {
+            throw RenderError.commandFailed("Particle render encoder")
+        }
+        encoder.setRenderPipelineState(particles)
+        encoder.setVertexBuffer(positions, offset: 0, index: 0)
+        encoder.setVertexBuffer(velocities, offset: 0, index: 1)
+        var matrices = (view, camera.projectionMatrix, SIMD4<UInt32>(UInt32(count), UInt32(batch), 0, 0))
+        withUnsafeBytes(of: &matrices) { encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) }
+        encoder.drawIndexedPrimitives(type: .triangle, indexCount: 6 * batch, indexType: .uint16,
+            indexBuffer: indices, indexBufferOffset: 0, instanceCount: (count + batch - 1) / batch)
+        encoder.endEncoding()
+        if let drawable = target.drawable { command.present(drawable) }
+        command.commit()
+        needsReset = false
+    }
+
+    static let shader = """
+    #include <metal_stdlib>
+    using namespace metal;
+
+    // Three.js Hash.js, using six fixed offsets instead of Math.random().
+    float particleHash(uint seed) {
+        uint state = seed * 747796405u + 2891336453u;
+        uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+        return float((word >> 22u) ^ word) * (1.0 / 4294967296.0);
+    }
+
+    kernel void seedParticles(device float4 *positions [[buffer(0)]],
+                              device float4 *velocities [[buffer(1)]],
+                              uint i [[thread_position_in_grid]]) {
+        float3 samplePoint = float3(particleHash(i + 124153u), particleHash(i + 2159041u), particleHash(i + 4903747u));
+        float3 p = (samplePoint - float3(0.5)) * float3(5.0, 0.2, 5.0);
+        float phi = particleHash(i + 7197041u) * 6.28318530718;
+        float theta = particleHash(i + 9324733u) * 3.14159265359;
+        float3 v = float3(sin(phi) * sin(theta), cos(phi), sin(phi) * cos(theta)) * 0.05;
+        // TSL remap(0.25, 1) maps that input range to [0,1] without clamping.
+        positions[i] = float4(p, (particleHash(i + 13548139u) - 0.25) / 0.75);
+        velocities[i] = float4(v, 0.0);
+    }
+
+    float3 attraction(float3 offset, float3 axis, float mass, float spin) {
+        float r2 = max(dot(offset, offset), 0.00000001);
+        float strength = 6.67 * mass / r2;
+        return (offset / sqrt(r2) + cross(axis, offset) * spin) * strength;
+    }
+
+    kernel void stepParticles(device float4 *positions [[buffer(0)]],
+                              device float4 *velocities [[buffer(1)]],
+                              constant float &spin [[buffer(2)]],
+                              uint i [[thread_position_in_grid]]) {
+        float4 particle = positions[i];
+        float3 p = particle.xyz;
+        float3 up = float3(0.0, 1.0, 0.0);
+        float3 force = attraction(float3(-1.0, 0.0, 0.0) - p, up, particle.w, spin);
+        force += attraction(float3(1.0, 0.0, -0.5) - p, up, particle.w, spin);
+        force += attraction(float3(0.0, 0.5, 1.0) - p, normalize(float3(1.0, 0.0, -0.5)), particle.w, spin);
+        float3 v = velocities[i].xyz + force * (1.0 / 60.0);
+        v *= 0.9 * min(1.0, 8.0 / max(length(v), 0.000001));
+        p += v * (1.0 / 60.0);
+        p -= floor((p + float3(4.0)) / 8.0) * 8.0;
+        positions[i] = float4(p, particle.w);
+        velocities[i] = float4(v, 0.0);
+    }
+
+    struct CameraMatrices { float4x4 view; float4x4 projection; uint4 layoutInfo; };
+    struct Sprite { float4 position [[position]]; float3 color; };
+
+    vertex Sprite spriteVertex(uint vertexIndex [[vertex_id]], uint batch [[instance_id]],
+                               const device float4 *positions [[buffer(0)]],
+                               const device float4 *velocities [[buffer(1)]],
+                               constant CameraMatrices &camera [[buffer(2)]]) {
+        uint corner = vertexIndex & 3u;
+        uint i = batch * camera.layoutInfo.y + (vertexIndex >> 2u);
+        Sprite sprite;
+        if (i >= camera.layoutInfo.x) {
+            sprite.position = float4(2.0, 2.0, 2.0, 1.0);
+            sprite.color = float3(0.0);
+            return sprite;
+        }
+        float4 particle = positions[i];
+        float4 center = camera.view * float4(particle.xyz, 1.0);
+        float2 point = float2(float(corner & 1u), float(corner >> 1u)) - float2(0.5);
+        sprite.position = camera.projection * (center + float4(point * (particle.w * 0.008), 0.0, 0.0));
+        float t = smoothstep(0.0, 0.5, length(velocities[i].xyz) / 8.0);
+        sprite.color = mix(float3(0.099899, 0.0, 1.0), float3(1.0, 0.376262, 0.177888), t);
+        return sprite;
+    }
+
+    float displayValue(float value) {
+        if (value <= 0.0031308) { return 12.92 * value; }
+        return 1.055 * pow(value, 1.0 / 2.4) - 0.055;
+    }
+
+    fragment float4 spriteFragment(Sprite sprite [[stage_in]]) {
+        return float4(displayValue(sprite.color.r), displayValue(sprite.color.g), displayValue(sprite.color.b), 1.0);
+    }
+    """
+}
