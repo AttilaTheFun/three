@@ -1,5 +1,5 @@
 // Run from the repo root with a served Gallery URL. See Fixtures/Attractors.
-import { chromium } from 'playwright';
+import { installMetrics, summarize } from './GalleryMetrics.mjs';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
@@ -90,104 +90,68 @@ if (terrain) modules.set('ImprovedNoise.js', upstream('examples/jsm/math/Improve
 for (const name of ['three.core.js','three.nodes.js','three.webgpu.js','three.tsl.js'])
     modules.set(name, upstream('build/' + name));
 
-const software = process.env.SWIFTSHADER === '1';
-const browser = await chromium.launch({
-    executablePath: process.env.CHROME || undefined,
-    args: software ? ['--enable-unsafe-webgpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-        '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--ignore-gpu-blocklist'] : []
-});
+const profile = process.env.PROFILE === '1';
+const config = {terrain, count, warm, samples, commit, profile};
+const engines = terrain ? ['Swift','three.js'] : ['Swift','Swift-unpacked','three.js'];
+if (process.env.JS_FIRST) engines.reverse();
+const only = process.env.ENGINE;
+if (only && !engines.includes(only)) throw Error('Expected ENGINE from ' + engines.join(', '));
+const selected = only ? [only] : engines;
+const rounds = Number(process.env.ROUNDS ?? 1);
+if (!Number.isSafeInteger(rounds) || rounds < 1) throw Error('Expected positive integer ROUNDS');
+const schedule = Array.from({length: rounds}, (_, i) => i % 2 ? selected.toReversed() : selected).flat();
 
-async function run(engine) {
-    const page = await browser.newPage({viewport: {width: 800, height: 600}, deviceScaleFactor: 1});
-    const errors = [];
-    try {
-        page.on('pageerror', e => errors.push(e.message));
-        page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-        await page.addInitScript(({terrain, count, samples, warm}) => {
-            // Count only a submission containing the particle draw. RAF also
-            // fires on skipped drawables, and three.js submits compute separately.
-            if (!window.GPUQueue) {
-                window.benchError = 'WebGPU unavailable';
-                return;
-            }
-            const render = GPURenderPassEncoder.prototype;
-            const draw = render.drawIndexed, submit = GPUQueue.prototype.submit;
-            const dispatch = GPUComputePassEncoder.prototype.dispatchWorkgroups;
-            const times = [];
-            let pending = false, steps = 0, draws = 0;
-            // Stop the two animation loops at the same simulation step for captures.
-            const raf = window.requestAnimationFrame.bind(window);
-            window.requestAnimationFrame = callback => raf(t => {
-                if (draws < warm + samples) callback(t);
-            });
-            GPUComputePassEncoder.prototype.dispatchWorkgroups = function(...args) {
-                steps++;
-                return dispatch.apply(this, args);
-            };
-            render.drawIndexed = function(...args) {
-                const quads = args[0] / 6 * (args[1] ?? 1);
-                if (terrain ? args[0] === 3 * count : quads === count || quads === Math.ceil(count / 1024) * 1024) {
-                    pending = true;
-                    window.batchSize = terrain ? null : args[0] / 6;
-                }
-                return draw.apply(this, args);
-            };
-            GPUQueue.prototype.submit = function(...args) {
-                const result = submit.apply(this, args);
-                if (!pending) return result;
-                pending = false;
-                draws++;
-                if (draws >= warm && draws <= warm + samples) {
-                    if (steps !== (terrain ? 0 : 1) && draws > warm) window.benchError = 'Compute passes per frame: ' + steps;
-                    times.push(performance.now());
-                    if (times.length === samples + 1)
-                        this.onSubmittedWorkDone().then(() => { window.benchTimes = times; });
-                }
-                steps = 0;
-                return result;
-            };
-        }, {terrain, count, samples, warm});
-        const target = new URL(url);
-        if (engine === 'three.js') {
-            await page.route('http://localhost:18765/**', route => {
-                const name = new URL(route.request().url()).pathname.slice(1);
-                if (!name) return route.fulfill({contentType: 'text/html', body: html});
-                if (!modules.has(name)) return route.abort();
-                return route.fulfill({contentType: 'text/javascript', body: modules.get(name)});
-            });
-            await page.goto('http://localhost:18765/');
-        } else {
-            target.searchParams.set('ISO_THREE_DEMO', terrain ? 'terrain' : 'attractors');
-            target.searchParams.set('ISO_THREE_POSTER', '1');
-            target.searchParams.set('ISO_THREE_COUNT', size);
-            target.searchParams.set('ISO_THREE_BATCH', engine === 'Swift' ? '1024' : '1');
-            await page.goto(target.href);
-        }
-        await page.waitForFunction(() => window.benchTimes || window.benchError, null,
-            {timeout: 180000, polling: 200});
-        const {times, error, canvas, batch} = await page.evaluate(() => ({
-            times: window.benchTimes, batch: window.batchSize, error: window.benchError,
-            canvas: [...document.querySelectorAll('canvas')].some(c => c.width === 800 && c.height === 600)
-        }));
-        const expectedBatch = terrain ? null : engine === 'Swift' ? Math.min(count, 1024) : 1;
-        if (!canvas || error || errors.length || batch !== expectedBatch)
-            throw Error([error, 'canvas=' + canvas, 'batch=' + batch].join(' '));
-        const intervals = times.slice(1).map((t, i) => t - times[i]);
-        const sorted = [...intervals].sort((a,b) => a-b);
-        const percentile = p => sorted[Math.ceil(p * samples) - 1];
-        const fps = 1000 * samples / (times.at(-1) - times[0]);
-        console.log(JSON.stringify({engine, demo: terrain ? 'terrain' : 'attractors', count, batch, warm, samples, software, chrome: browser.version(), commit,
-            fps, medianMs: percentile(.5), p95Ms: percentile(.95), intervals}));
-        if (process.env.CAPTURE) await page.screenshot({path: process.env.CAPTURE + '-' + engine + '.png'});
-    } catch (e) {
-        throw Error(engine + ': ' + e.message + ' ' + errors.join(' '), {cause:e});
-    } finally { await page.close(); }
+if (process.env.BUNDLE) {
+    const { writeBundle } = await import('./GalleryPhone.mjs');
+    writeBundle(process.env.BUNDLE, url, {config, schedule, html, modules, installMetrics, summarize});
+} else {
+    await runDesktop();
 }
 
-try {
-    const engines = terrain ? ['Swift','three.js'] : ['Swift','Swift-unpacked','three.js'];
-    if (process.env.JS_FIRST) engines.reverse();
-    const only = process.env.ENGINE;
-    if (only && !engines.includes(only)) throw Error('Expected ENGINE from ' + engines.join(', '));
-    for (const engine of only ? [only] : engines) await run(engine);
-} finally { await browser.close(); }
+async function runDesktop() {
+    const { chromium } = await import('playwright');
+    const software = process.env.SWIFTSHADER === '1';
+    const browser = await chromium.launch({
+        executablePath: process.env.CHROME || undefined,
+        args: software ? ['--enable-unsafe-webgpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+            '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--ignore-gpu-blocklist'] : []
+    });
+
+    async function run(engine) {
+        const page = await browser.newPage({viewport: {width: 800, height: 600}, deviceScaleFactor: 1});
+        const errors = [];
+        try {
+            page.on('pageerror', e => errors.push(e.message));
+            page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+            await page.addInitScript(installMetrics, config);
+            const target = new URL(url);
+            if (engine === 'three.js') {
+                await page.route('http://localhost:18765/**', route => {
+                    const name = new URL(route.request().url()).pathname.slice(1);
+                    if (!name) return route.fulfill({contentType: 'text/html', body: html});
+                    if (!modules.has(name)) return route.abort();
+                    return route.fulfill({contentType: 'text/javascript', body: modules.get(name)});
+                });
+                await page.goto('http://localhost:18765/');
+            } else {
+                target.searchParams.set('ISO_THREE_DEMO', terrain ? 'terrain' : 'attractors');
+                target.searchParams.set('ISO_THREE_POSTER', '1');
+                target.searchParams.set('ISO_THREE_COUNT', size);
+                target.searchParams.set('ISO_THREE_BATCH', engine === 'Swift' ? '1024' : '1');
+                await page.goto(target.href);
+            }
+            await page.waitForFunction(() => window.benchResult || window.benchError, null,
+                {timeout: 180000, polling: 200});
+            const {stats, error} = await page.evaluate(() => ({stats: window.benchResult, error: window.benchError}));
+            if (error || errors.length) throw Error(error ?? errors[0]);
+            console.log(JSON.stringify({...summarize(stats, {...config, engine}), software, chrome: browser.version()}));
+            if (process.env.CAPTURE) await page.screenshot({path: process.env.CAPTURE + '-' + engine + '.png'});
+        } catch (e) {
+            throw Error(engine + ': ' + e.message + ' ' + errors.join(' '), {cause:e});
+        } finally { await page.close(); }
+    }
+
+    try {
+        for (const engine of schedule) await run(engine);
+    } finally { await browser.close(); }
+}

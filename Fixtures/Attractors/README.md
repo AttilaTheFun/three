@@ -8,13 +8,13 @@ One indexed draw reads the buffers directly. Each instance covers up to 1024 cam
 
 ## Measure steady-state WebGPU performance
 
-From the repo root, serve the local build with `bazel run //Examples/Gallery:web`. Use the printed address in place of the URL below. For an optimized build add `-c opt` to the Bazel command. The harness uses Node 22, curl, Playwright and Chromium. To keep npm files outside the checkout, install Playwright in a parent directory or copy the script into a temporary npm project and run it from the repo root.
+From the repo root, serve the local build with `bazel run //Examples/Gallery:web`. Use the printed address in place of the URL below. For an optimized build add `-c opt` to the Bazel command. The harness uses Node 22, curl, Playwright and Chromium. To keep npm files outside the checkout, install Playwright in a parent directory or copy the scripts into a temporary npm project and run it from the repo root.
 
 ```sh
 bench=$(mktemp -d)
 npm install --prefix "$bench" playwright@1.66.1
 "$bench/node_modules/.bin/playwright" install chromium
-cp Tools/GalleryBench.mjs "$bench/"
+cp Tools/Gallery*.mjs "$bench/"
 url=http://127.0.0.1:8080/
 node "$bench/GalleryBench.mjs" "$url" 8192 60 15
 node "$bench/GalleryBench.mjs" "$url" terrain 60 15
@@ -27,6 +27,24 @@ Arguments after the URL select particle count or terrain, measured intervals and
 - Set `JS_FIRST=1` to reverse run order. Repeat on an idle machine and record browser, adapter, build mode and viewport.
 - Set `ENGINE=Swift`, `ENGINE=Swift-unpacked` (particles only) or `ENGINE=three.js` for an individual run. `CAPTURE=/tmp/check` saves an image per engine after the same number of steps.
 - Set `SWIFTSHADER=1` to explicitly use software WebGPU, or `CHROME` to choose an installed Chromium executable. Check the active adapter on hardware. Full-count unbatched runs can exhaust the three-minute measurement timeout on software.
+- Set `ROUNDS=4` for four runs per implementation, reversing the engine order each round. Keep background work, thermal state, browser version and build flags consistent.
+- Set `PROFILE=1` in a separate run to collect timing and allocation diagnostics. The hooks can affect throughput. A missing measurement is `null`.
+
+Each JSON line includes raw intervals and the count over 25 ms. `drawCalls` lists the distinct per-frame counts of direct and indexed draws, including output passes. `cpuCallback` measures elapsed wall time from entry into the submitting animation callback through the matching GPU queue submission. This includes browser work and any blocking during the callback. It excludes other callbacks, browser presentation and time spent waiting for the next frame.
+
+On adapters offering timestamp queries, `gpuPasses` sums the compute and render pass durations for each frame. One readback occurs after the measured work. This excludes copies, gaps between passes, and presentation. Browsers may reduce timer precision. `memory` reports requested WebGPU buffer bytes less explicit destroys, the peak of that counter, WebAssembly linear memory size and the browser’s approximate JS heap reading. These numbers overlap and must not be added. They exclude textures and driver overhead. Garbage collection can reclaim buffers without an explicit destroy, and Chrome may round heap readings substantially.
+
+### Run on a phone
+
+Build the optimized gallery and export a fresh, self-contained test folder. This mode needs only Node 22 and curl on the build machine.
+
+```sh
+bazel build -c opt //Examples/Gallery:web
+ROUNDS=2 BUNDLE=/tmp/gallery-test node Tools/GalleryBench.mjs \
+  bazel-bin/Examples/Gallery/web_site 262144 180 60
+```
+
+Serve the folder on a secure origin or the phone’s own localhost. Keep the page in the foreground. Each run uses a fresh 800 × 600 iframe at device scale 1. The outer page records the device’s native scale. Tap **Save results** to download the JSON lines. The test uses only local resources once bundled. Allow time for the phone to cool before repeating a session.
 
 ## Nimbus cache
 

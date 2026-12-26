@@ -1,0 +1,85 @@
+// Build a local, static test folder for a phone without Playwright or a CDP port.
+import { readdirSync, statSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+export function writeBundle(path, site, {config, schedule, html, modules, installMetrics, summarize}) {
+    const app = readFileSync(join(site, 'index.html'), 'utf8');
+    mkdirSync(path);
+    const write = (name, text) => writeFileSync(join(path, name), text);
+    for (const name of readdirSync(site, {recursive: true})) {
+        const file = join(site, name);
+        if (statSync(file).isDirectory()) mkdirSync(join(path, 'swift', name), {recursive: true});
+        else if (name !== 'index.html') {
+            mkdirSync(dirname(join(path, 'swift', name)), {recursive: true});
+            write(join('swift', name), readFileSync(file));
+        }
+    }
+    for (const [name, text] of modules) write(name, text);
+    write('Three.js-LICENSE.txt', readFileSync('ThirdParty/Three.js-LICENSE'));
+
+    // Both child documents render at the same logical and physical resolution.
+    // The phone's native scale is retained on the containing page.
+    write('measure.js', `
+        Object.defineProperty(window, 'devicePixelRatio', {value: 1});
+        (${installMetrics})(${JSON.stringify(config)});
+    `);
+    write('swift/index.html', '<!doctype html><script src="../measure.js"></script>' +
+        app.replace(/<!doctype html>/i, ''));
+    write('reference.html', '<!doctype html><script src="measure.js"></script>' + html);
+    write('index.html', `<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=800">
+<title>Gallery benchmark</title>
+<style>
+    body { margin:0; color:white; background:#14141a; font:24px system-ui }
+    iframe { display:block; width:800px; height:600px; border:0 }
+    pre { white-space:pre-wrap; font:18px monospace; padding:12px }
+    a { color:#99daff; padding:12px }
+</style>
+<main></main>
+<pre id="status"></pre>
+<script type="module">
+const summarize = ${summarize};
+const config = ${JSON.stringify(config)};
+const schedule = ${JSON.stringify(schedule)};
+const status = document.querySelector('#status');
+const host = document.querySelector('main');
+const results = window.galleryResults = [];
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const scale = devicePixelRatio;
+try {
+    for (const engine of schedule) {
+        const frame = document.createElement('iframe');
+        const url = new URL(engine === 'three.js' ? 'reference.html' : 'swift/index.html', location.href);
+        url.searchParams.set('ISO_THREE_DEMO', config.terrain ? 'terrain' : 'attractors');
+        url.searchParams.set('ISO_THREE_POSTER', '1');
+        url.searchParams.set('ISO_THREE_COUNT', config.count);
+        url.searchParams.set('ISO_THREE_BATCH', engine === 'Swift' ? '1024' : '1');
+        frame.src = url;
+        host.replaceChildren(frame);
+        status.textContent += engine + '… ';
+        const start = performance.now();
+        while (!frame.contentWindow.benchResult) {
+            if (frame.contentWindow.benchError) throw Error(frame.contentWindow.benchError);
+            if (document.hidden) throw Error('Page hidden during measurement');
+            if (performance.now() - start >= 180000) throw Error('Timeout');
+            await sleep(250);
+        }
+        const result = summarize(frame.contentWindow.benchResult, {...config, engine});
+        results.push({...result, hostDpr: scale});
+        status.textContent += result.fps.toFixed(2) + ' submissions/s\\n';
+        frame.remove();
+        await sleep(1500);
+    }
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([results.map(r => JSON.stringify(r)).join('\\n') + '\\n']));
+    link.download = 'gallery.jsonl';
+    link.textContent = 'Save results';
+    document.body.append(link);
+    window.galleryComplete = true;
+} catch (e) {
+    status.textContent += e.message;
+    window.galleryError = e.message;
+}
+</script>`);
+}
