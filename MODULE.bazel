@@ -30,7 +30,7 @@ bazel_dep(name = "rules_swift_package_manager", version = "1.26.0")
 
 swift_deps = use_extension("@rules_swift_package_manager//:extensions.bzl", "swift_deps")
 swift_deps.from_package(
-    resolved = "//:Package.resolved",
+    resolved = "//Examples/Gallery:Package.resolved",
     swift = "//Dependencies:Package.swift",
 )
 use_repo(swift_deps, "swift_package", "swiftpkg_isomer")
