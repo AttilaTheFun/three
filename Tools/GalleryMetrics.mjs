@@ -42,6 +42,7 @@ export function installMetrics({demo, shadows, count, samples, warm, profile}) {
     };
 
     let bufferBytes = 0, peakBufferBytes = 0;
+    let created = 0, allocated = 0, written = 0;
     if (profile) {
         const sizes = new WeakMap();
         const create = GPUDevice.prototype.createBuffer, destroy = GPUBuffer.prototype.destroy;
@@ -49,6 +50,8 @@ export function installMetrics({demo, shadows, count, samples, warm, profile}) {
             const buffer = create.call(this, options);
             sizes.set(buffer, buffer.size);
             bufferBytes += buffer.size;
+            created++;
+            allocated += buffer.size;
             peakBufferBytes = Math.max(peakBufferBytes, bufferBytes);
             return buffer;
         };
@@ -56,6 +59,13 @@ export function installMetrics({demo, shadows, count, samples, warm, profile}) {
             bufferBytes -= sizes.get(this) ?? 0;
             sizes.delete(this);
             return destroy.call(this);
+        };
+        const write = GPUQueue.prototype.writeBuffer;
+        GPUQueue.prototype.writeBuffer = function(...args) {
+            const [, , data, offset = 0, size] = args;
+            const stride = data.BYTES_PER_ELEMENT ?? 1;
+            written += size === undefined ? data.byteLength - offset * stride : size * stride;
+            return write.apply(this, args);
         };
         for (const name of ['instantiate', 'instantiateStreaming']) {
             const instantiate = WebAssembly[name];
@@ -167,6 +177,7 @@ export function installMetrics({demo, shadows, count, samples, warm, profile}) {
             const now = performance.now();
             times.push(now);
             if (frames === warm) {
+                created = allocated = written = 0;
                 if (profile && device.features.has('timestamp-query')) {
                     queries = device.createQuerySet({type: 'timestamp', count: queryCapacity});
                 }
@@ -179,7 +190,9 @@ export function installMetrics({demo, shadows, count, samples, warm, profile}) {
                 const stats = {times, batch, draws, adapterInfo, format, width: canvas.width, height: canvas.height,
                     dpr: devicePixelRatio, userAgent: navigator.userAgent,
                     cpu: cpu.length === samples ? cpu : null,
-                    memory: profile ? {bufferBytes, peakBufferBytes, wasmLinearBytes: memory?.buffer.byteLength ?? null,
+                    memory: profile ? {bufferBytes, peakBufferBytes,
+                        measuredBuffersCreated: created, measuredBufferBytesCreated: allocated,
+                        measuredQueueWriteBytes: written, wasmLinearBytes: memory?.buffer.byteLength ?? null,
                         jsHeapBytes: performance.memory?.usedJSHeapSize ?? null} : null};
                 this.onSubmittedWorkDone().then(readTimings).then(gpu => {
                     window.benchResult = {...stats, gpu};
