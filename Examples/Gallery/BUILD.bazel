@@ -9,13 +9,15 @@ exports_files(["Package.resolved"])
 
 swift_library(
     name = "Gallery",
-    srcs = glob(["Sources/Gallery/*.swift"]) + [
-        # Isomer v0.80.1 excludes the Storybook package from the registry.
-        # Unmodified Apache-2.0 source, examples/isomer/storybook/SwiftHighlighter.swift.
-        "Web/SwiftHighlighter.swift",
-        "Web/Reference.swift",
-        "Web/Browser.swift",
-    ],
+    srcs = glob(["Sources/Gallery/*.swift"]) + select({
+        "@platforms//os:wasi": [
+            "Web/Browser.swift",
+            "Web/Reference.swift",
+            # Isomer v0.80.1 excludes the Apache-2.0 Storybook highlighter from the registry.
+            "Web/SwiftHighlighter.swift",
+        ],
+        "//conditions:default": [],
+    }),
     alwayslink = True,
     copts = ["-parse-as-library"],
     features = ["swift.enable_v6"],
