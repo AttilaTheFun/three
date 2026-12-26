@@ -22,6 +22,12 @@ Set `ISO_THREE_DEMO=cube` in the environment or browser query to switch scenes. 
 
 Set `ISO_THREE_DEMO=instances` to run [dynamic instancing](Fixtures/Instances/README.md) or `ISO_THREE_DEMO=lighting` for the orthographic transparency test.
 
+Set `ISO_THREE_DEMO=attractors` for [262,144 GPU-simulated particles](Fixtures/Attractors/README.md). The same guide covers steady-state WebGPU comparisons with three.js for both particles and terrain.
+
+Set `ISO_THREE_DEMO=terrain` to explore [terrain raycasting](Examples/Gallery/Sources/Gallery/TerrainDemo.swift). Drag to orbit and release to place the cyan cone on the nearest face at the center of the view. Pinch to zoom. On Apple devices you can also tap or click a point on the terrain. A miss hides the cone.
+
+The [Three.js r188 example](https://github.com/mrdoob/three.js/blob/ef8cc6431ec0caea30aa9326dcf5d55d83f77391/examples/webgl_geometry_terrain_raycast.html) uses a random noise slice. This port fixes it at 12.34 for repeatable comparisons, samples the baked 256 × 256 map directly without the canvas grain pass, and uses a solid marker. Run `swift test --package-path Examples/Gallery` on macOS to check the 130,050-triangle grid and reference hits.
+
 Set `ISO_THREE_DEMO=glb` to load an embedded 2 × 2 PNG on a quad. Use `let model = try await GLTFLoader().load(data)` on the main actor and render `model.scene`. The loader accepts GLB 2 files with a single embedded buffer, indexed triangles, float attributes, matrix or TRS transforms, and embedded PNG/JPEG color maps. For the Tokyo subset use `GLTFLoader(shading: .metallicRoughness)`, set a prefiltered environment and play one clip with `AnimationMixer`. The loader rejects required extensions and external resources. The caller supplies the bytes and can override image decoding.
 
 ## Add Three to a Swift package
