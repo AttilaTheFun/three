@@ -2,13 +2,19 @@
 
 Three is a Swift 6 library for building 3D scenes with the [Three.js](https://threejs.org/) programming model. It draws through classic Metal on Apple devices and [Isomer](https://github.com/AttilaTheFun/isomer) on the web. The API is under development.
 
-## Run the gallery
+## Try the gallery
+
+The first release will make the [Three website](https://attilathefun.github.io/three/) and [WebGPU gallery](https://attilathefun.github.io/three/app/) available on GitHub Pages. Use a browser with WebGPU enabled. The app downloads the Swift Wasm module and the scene assets on first launch.
+
+[GitHub Releases](https://github.com/AttilaTheFun/three/releases) provides the native downloads. Choose the Mac disk image or the iPhone and iPad package. Re-sign the IPA with a provisioning profile that includes your device before installing it. You can also build the gallery in Xcode with your own development team.
+
+## Run from source
 
 The gallery opens on [Littlest Tokyo](Examples/Gallery/Sources/Gallery/ModelDemo.swift), a Swift port of the Three.js keyframe animation example. Drag to orbit, pinch to zoom, or pause to inspect the tram. The [model by Glen Fox](ThirdParty/LittlestTokyo.md) is licensed under CC BY 4.0.
 
 On a Mac with Xcode, open [Three.xcodeproj](Examples/Gallery/Three.xcodeproj) and run the ThreeGallery scheme on macOS or an iOS simulator. To run the Mac app from the command line, use `swift run --package-path Examples/Gallery Gallery`.
 
-On Linux with clang and Bazelisk, run `bazel run //Examples/Gallery:web`. Open the printed URL in a WebGPU browser. To capture the scene at one second, append `?ISO_THREE_TIME=1` to the URL or set the environment variable in the Xcode scheme.
+On Linux with clang and Bazelisk, run `bazel run //Examples/Gallery:web`. Open the printed URL in a WebGPU browser. To capture the scene at one second, set the `ISO_THREE_TIME=1` query parameter or environment variable in the Xcode scheme.
 
 Set `ISO_THREE_DEMO=cube` in the environment or browser query to switch scenes. The [cube example](Examples/Gallery/Sources/Gallery/CubeDemo.swift) uses the same scene, shaders and draws in both builds. The host supplies a monotonic clock and the frame's attachments. The colored corner marks make texture orientation visible.
 
@@ -60,7 +66,7 @@ Reuse a renderer on one device. Import `ThreeIsomer` to construct `try RenderTar
 
 Use `Texture.image(width:height:rgba:)` for a decoded top-left color image. This flips Y and treats the bytes as sRGB. Use `Texture(width:height:rgba:)` for raw data. Like Three.js DataTexture it leaves the rows in place and skips color conversion. Both default to bilinear filtering. Set `sampling` to control wrap, minification, magnification and mip filtering. Imported GLB textures use their glTF samplers.
 
-Intersecting transparent objects can sort incorrectly because the renderer sorts by each object's center. See the [compatibility manifest](Compatibility/manifest.json) for differences from Three.js r188.
+Intersecting transparent objects can sort incorrectly because the renderer sorts by each object's center. See the [compatibility manifest](Compatibility/manifest.json) for differences from Three.js r188 and [Tokyo measurements](Fixtures/Tokyo/README.md) for test results on each host.
 
 ## Verify
 
