@@ -65,6 +65,37 @@ extension Renderer {
         return 1.055 * pow(value, 0.416666667) - 0.055;
     }
 
+    // Opaque, unlit meshes need only the clip position and base UV. Avoid
+    // evaluating normal transforms or carrying unused attributes to the rasterizer.
+    struct BasicSurface {
+        float4 position [[position]];
+        float2 uv;
+    };
+
+    vertex BasicSurface basicVertex(uint id [[vertex_id]],
+                                     const device float *vertices [[buffer(0)]],
+                                     constant Draw &draw [[buffer(1)]]) {
+        uint i = id * 10u;
+        BasicSurface result;
+        result.position = draw.clip * float4(vertices[i], vertices[i+1u], vertices[i+2u], 1.0);
+        float v = vertices[i+7u];
+        result.uv = float2(vertices[i+6u], mix(v, 1.0 - v, draw.options.x));
+        return result;
+    }
+
+    float3 displayColor(float3 color, float manual) {
+        if (manual > 0.5) {
+            return float3(encodeChannel(color.r), encodeChannel(color.g), encodeChannel(color.b));
+        }
+        return color;
+    }
+
+    fragment float4 basicFragment(BasicSurface input [[stage_in]], constant Draw &draw [[buffer(1)]],
+                                  texture2d<float> image [[texture(0)]], sampler linearSampler [[sampler(0)]]) {
+        float3 color = image.sample(linearSampler, input.uv).rgb * draw.tint.rgb;
+        return float4(displayColor(color, draw.options.z), 1.0);
+    }
+
     // Map a world-space direction to a clamped texel in the 3 x 2 cube atlas.
     float2 environmentUV(float3 d, float lod) {
         float3 a = abs(d);
@@ -162,10 +193,7 @@ extension Renderer {
             color = float4(color.rgb * irradiance * 0.318309886, color.a);
         }
         if (draw.eye.w > 0.5) { color = float4(aces(color.rgb), color.a); }
-        if (draw.options.z > 0.5) {
-            color = float4(encodeChannel(color.r), encodeChannel(color.g), encodeChannel(color.b), color.a);
-        }
-        return float4(color.rgb, mix(1.0, color.a, draw.options.w));
+        return float4(displayColor(color.rgb, draw.options.z), mix(1.0, color.a, draw.options.w));
     }
     """
 }
