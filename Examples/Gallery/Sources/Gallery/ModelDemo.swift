@@ -98,7 +98,9 @@ final class ModelDemo {
         let horizontal = cos(elevation) * distance
         camera.position = center + Vector3(horizontal * sin(azimuth), distance * sin(elevation), horizontal * cos(azimuth))
         camera.lookAt(center)
-        try mixer?.setTime(playback)
+        // Camera changes still need a frame while paused. Only a new pose
+        // needs fresh joint matrices and skinned vertex buffers.
+        if let mixer, mixer.time != playback { try mixer.setTime(playback) }
     }
 
     init(page: URL?, tokyo: Bool, inline: Bool = false) async throws {
