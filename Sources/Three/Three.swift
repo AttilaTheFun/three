@@ -119,3 +119,4 @@ public typealias DirectionalLight = ThreeCore.DirectionalLight
 public typealias Ray = ThreeCore.Ray
 public typealias Raycaster = ThreeCore.Raycaster
 public typealias Intersection = ThreeCore.Intersection
+public typealias InstancedMesh = ThreeCore.InstancedMesh

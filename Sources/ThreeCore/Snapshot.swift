@@ -72,6 +72,8 @@ public struct DrawPacket: Sendable {
     public let geometryKey, materialKey: AssetKey
     public let geometry: GeometryData
     public let texture: TextureSnapshot?
+    public let instances: [SIMD4<Float>]?
+    public let minimum, maximum: Vector3
     public let clip: Matrix4
     public let mirrored: Bool
     public let inverseWorld: Matrix4?
@@ -99,13 +101,16 @@ public struct DrawPacket: Sendable {
         side = material.side
         alphaMode = material.alphaMode
         depthWrite = material.depthWrite ?? (alphaMode != .blend)
-        let center = (geometry.minimum + geometry.maximum) * 0.5
+        let batch = mesh as? InstancedMesh
+        instances = batch?.records
+        (minimum, maximum) = batch?.localBounds() ?? (geometry.minimum, geometry.maximum)
+        let center = (minimum + maximum) * 0.5
         depth = -(modelView * SIMD4(center, 1)).z
         order = mesh.renderOrder
     }
 
     public var visible: Bool {
-        Frustum(clip).intersects(minimum: geometry.minimum, maximum: geometry.maximum)
+        instances?.isEmpty != true && Frustum(clip).intersects(minimum: minimum, maximum: maximum)
     }
 
     static func precedes(_ a: Self, _ b: Self) -> Bool {

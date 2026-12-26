@@ -117,3 +117,23 @@ public struct Quaternion: Sendable, Equatable {
                        [2*(xz + wy), 2*(yz - wx), 1 - 2*(xx + yy), 0])
     }
 }
+
+extension Quaternion {
+    /// The three columns must be a right-handed orthonormal basis.
+    public init(rotationMatrix m: Matrix4) {
+        let trace = m.x.x + m.y.y + m.z.z
+        if trace > 0 {
+            let s = 2 * (trace + 1).squareRoot()
+            self.init((m.y.z - m.z.y) / s, (m.z.x - m.x.z) / s, (m.x.y - m.y.x) / s, s / 4)
+        } else {
+            let i = m.x.x > m.y.y ? (m.x.x > m.z.z ? 0 : 2) : (m.y.y > m.z.z ? 1 : 2)
+            let j = (i + 1) % 3, k = (i + 2) % 3
+            let s = 2 * (1 + m[row: i, column: i] - m[row: j, column: j] - m[row: k, column: k]).squareRoot()
+            var q = Vector3.zero
+            q[i] = s / 4
+            q[j] = (m[row: i, column: j] + m[row: j, column: i]) / s
+            q[k] = (m[row: i, column: k] + m[row: k, column: i]) / s
+            self.init(q.x, q.y, q.z, (m[row: k, column: j] - m[row: j, column: k]) / s)
+        }
+    }
+}

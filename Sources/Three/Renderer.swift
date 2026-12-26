@@ -7,6 +7,7 @@ public final class Renderer {
     private let slots = FramePool()
     private let library: any MTLLibrary
     private let sampler: any MTLSamplerState
+    private let identity: any MTLBuffer
     private let white: any MTLTexture
 
     private struct PipelineKey: Hashable {
@@ -21,6 +22,7 @@ public final class Renderer {
 
     private final class Frame {
         var depth: (any MTLTexture)?
+        var instances: [Int: any MTLBuffer] = [:]
         var uniforms: (any MTLBuffer)?
     }
 
@@ -30,11 +32,19 @@ public final class Renderer {
     private var buffers: [AssetKey: Buffers] = [:]
     private var textures: [AssetKey: any MTLTexture] = [:]
     public var pipelineCount: Int { pipelines.count }
+    public private(set) var transientBytes = 0
+    public private(set) var transientAllocations = 0
     public private(set) var drawCount = 0
     public private(set) var uploadedBytes = 0
 
     public init(device: any MTLDevice) throws {
         self.device = device
+        let unit = Matrix4()
+        let record = [unit.x, unit.y, unit.z, unit.w, SIMD4<Float>(repeating: 1)]
+        guard let identity = record.withUnsafeBytes({ bytes in
+            device.makeBuffer(bytes: bytes.baseAddress!, length: bytes.count, options: [])
+        }) else { throw RenderError.unsupported("Instance buffer", device: device.name) }
+        self.identity = identity
         library = try device.makeLibrary(source: Self.shader, options: nil)
         let descriptor = MTLSamplerDescriptor()
         descriptor.minFilter = .linear
@@ -101,7 +111,10 @@ public final class Renderer {
         let manualTransfer = format == .rgba8Unorm || format == .bgra8Unorm
         guard packets.count <= Int.max / 256 else { throw AssetError.sizeOverflow }
         let size = max(1, packets.count) * 256
+        transientBytes = size
+        transientAllocations = 0
         if (frame.uniforms?.length ?? 0) < size {
+            transientAllocations += 1
             frame.uniforms = device.makeBuffer(length: size, options: .storageModeShared)
         }
         guard let uniforms = frame.uniforms else {
@@ -128,6 +141,20 @@ public final class Renderer {
             ]
             data.withUnsafeBytes { bytes in
                 memory.advanced(by: i * 256).copyMemory(from: bytes.baseAddress!, byteCount: bytes.count)
+            }
+            if let instances = item.instances {
+                let bytes = instances.count * 16
+                if (frame.instances[i]?.length ?? 0) < bytes {
+                    frame.instances[i] = device.makeBuffer(length: bytes, options: .storageModeShared)
+                    transientAllocations += 1
+                }
+                guard let buffer = frame.instances[i] else {
+                    throw RenderError.unsupported("Instance records", device: device.name)
+                }
+                instances.withUnsafeBytes {
+                    buffer.contents().copyMemory(from: $0.baseAddress!, byteCount: bytes)
+                }
+                transientBytes += bytes
             }
             geometryKeys.insert(item.geometryKey)
             if buffers[item.geometryKey] == nil {
@@ -163,11 +190,13 @@ public final class Renderer {
             }
             encoder.setVertexBuffer(geometry.vertices, offset: 0, index: 0)
             encoder.setVertexBuffer(uniforms, offset: i * 256, index: 1)
+            encoder.setVertexBuffer(item.instances == nil ? identity : frame.instances[i], offset: 0, index: 2)
             encoder.setFragmentBuffer(uniforms, offset: i * 256, index: 1)
             encoder.setFragmentTexture(item.texture.flatMap { textures[$0.key] } ?? white, index: 0)
             encoder.setFragmentSamplerState(sampler, index: 0)
             encoder.drawIndexedPrimitives(type: .triangle, indexCount: item.geometry.indices.count,
-                indexType: .uint32, indexBuffer: geometry.indices, indexBufferOffset: 0)
+                indexType: .uint32, indexBuffer: geometry.indices, indexBufferOffset: 0,
+                instanceCount: item.instances.map { $0.count / 5 } ?? 1)
             drawCount += 1
         }
         pass.finish()

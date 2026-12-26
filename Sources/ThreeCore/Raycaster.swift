@@ -10,6 +10,7 @@ public struct Ray: Sendable {
 @MainActor
 public struct Intersection {
     public let object: Mesh
+    public let instanceId: Int?
     public let faceIndex: Int
     public let distance: Float
     public let point: Vector3
@@ -46,7 +47,13 @@ public final class Raycaster {
         object.updateMatrixWorld()
         var hits: [Intersection] = []
         func visit(_ node: Object3D) {
-            if let mesh = node as? Mesh { intersect(mesh, hits: &hits) }
+            if let batch = node as? InstancedMesh {
+                for index in 0..<batch.count {
+                    intersect(batch, world: batch.matrixWorld * batch.getMatrixAt(index), instance: index, hits: &hits)
+                }
+            } else if let mesh = node as? Mesh {
+                intersect(mesh, world: mesh.matrixWorld, instance: nil, hits: &hits)
+            }
             if recursive { for child in node.children { visit(child) } }
         }
         visit(object)
@@ -54,8 +61,8 @@ public final class Raycaster {
         return hits
     }
 
-    private func intersect(_ mesh: Mesh, hits: inout [Intersection]) {
-        guard let inverse = mesh.matrixWorld.invertedAffine() else { return }
+    private func intersect(_ mesh: Mesh, world: Matrix4, instance: Int?, hits: inout [Intersection]) {
+        guard let inverse = world.invertedAffine() else { return }
         let origin = (inverse * SIMD4(ray.origin, 1)).xyz
         // Leave the direction unnormalized in object space. The triangle
         // parameter then measures world distance even with nonuniform scales.
@@ -84,7 +91,7 @@ public final class Raycaster {
                 return [data.packed[base], data.packed[base + 1]]
             }
             let interpolated = uv(i) * (1 - u - v) + uv(j) * u + uv(k) * v
-            hits.append(Intersection(object: mesh, faceIndex: start / 3, distance: t,
+            hits.append(Intersection(object: mesh, instanceId: instance, faceIndex: start / 3, distance: t,
                                      point: ray.origin + ray.direction * t, uv: interpolated))
         }
     }
