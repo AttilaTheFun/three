@@ -5,5 +5,5 @@ import PackageDescription
 let package = Package(
     name: "ThreeRelease",
     platforms: [.macOS(.v15)],
-    dependencies: [.package(url: "https://github.com/AttilaTheFun/build_tools.git", exact: "0.13.0")]
+    dependencies: [.package(url: "https://github.com/AttilaTheFun/build_tools.git", exact: "0.14.0")]
 )
