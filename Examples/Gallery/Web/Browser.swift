@@ -242,7 +242,8 @@ struct BrowserPage: View {
             .font(.system(size: 17)).lineSpacing(5)
             .frame(width: width - 20, alignment: .leading)
             .padding(.top, compact ? 15 : 30).padding(.bottom, 45)
-            .padding(.trailing, 20)
+            // Leave space for a desktop scrollbar on either side of the centered content.
+            .padding(.horizontal, 5)
         }.id(selection)
     }
 
@@ -264,7 +265,7 @@ struct BrowserPage: View {
                 HStack(alignment: .top, spacing: 0) {
                     sidebar.frame(width: 234).padding(.trailing, 20)
                     Rectangle().fill(ink.opacity(0.16)).frame(width: 1)
-                    article(width - 299).padding(.leading, 44)
+                    article(width - 289).padding(.leading, 34)
                 }
             }
         }.onChange(of: site.selection) { _, _ in
