@@ -23,6 +23,15 @@ final class GalleryScene {
             } else {
                 renderer = try Renderer(device: frame.device)
                 cube = try CubeDemo(texture: CubeDemo.crate())
+                #if canImport(ImageIO) && canImport(Darwin)
+                if let folder = environment["ISO_THREE_CAPTURE"] {
+                    let queue = target.queue
+                    Task {
+                        do { try await AppleCapture.cube(at: folder, queue: queue) }
+                        catch { print("Three capture failed: \(error)") }
+                    }
+                }
+                #endif
             }
             device = frame.device
         }
