@@ -26,6 +26,14 @@ import Three
     var radius: Float = 0.5
     var exposure: Float = 1
     private(set) var draws = 0
+    private var selectionVersion = 0
+    private struct Frame: Equatable {
+        let width, height, selection: Int
+        let compact: Bool
+        let pose: SIMD3<Float>
+        let settings: SIMD4<Float>
+    }
+    private var lastFrame: Frame?
 
     init(page: URL?) async throws {
         room = try await GalleryAssets.environment("Studio.png", page: page)
@@ -60,7 +68,10 @@ import Three
 
     func toggle(_ point: SIMD2<Float>) {
         ray.setFromCamera(point, camera: camera)
-        ray.intersectObject(scene).first?.object.layers.toggle(1)
+        if let hit = ray.intersectObject(scene).first {
+            hit.object.layers.toggle(1)
+            selectionVersion &+= 1
+        }
     }
 
     func orbit(_ translation: SIMD2<Float>, ended: Bool) {
@@ -84,19 +95,36 @@ import Three
         pinch = 1
     }
 
-    func encode(into target: RenderTarget, renderer: Renderer, command: any MTLCommandBuffer) throws {
+    /// Like the reference, this static example draws in response to changes.
+    /// Only remember a pose once a frame slot was actually granted.
+    func render(into target: RenderTarget, renderer: Renderer, compact: Bool, continuous: Bool) throws -> Bool {
+        let frame = Frame(width: target.width, height: target.height, selection: selectionVersion, compact: compact,
+                          pose: [angle, elevation, distance], settings: [strength, threshold, radius, exposure])
+        if !continuous, lastFrame == frame, base?.queue === target.queue, prepared === renderer { return false }
+        guard try renderer.render(into: target, encode: { command in
+            try encode(into: target, renderer: renderer, command: command, compact: compact)
+        }) else { return false }
+        lastFrame = frame
+        return true
+    }
+
+    func encode(into target: RenderTarget, renderer: Renderer, command: any MTLCommandBuffer,
+                compact: Bool = false) throws {
         if prepared !== renderer {
             try renderer.setEnvironment(rgba16Float: room)
             prepared = renderer
         }
-        if base?.queue !== target.queue || base?.width != target.width || base?.height != target.height {
-            if base?.queue !== target.queue { bloom = try UnrealBloomPass(queue: target.queue) }
+        if base?.queue !== target.queue { bloom = try UnrealBloomPass(queue: target.queue) }
+        guard let bloom else { throw RenderError.commandFailed("Bloom unavailable") }
+        bloom.maximumPixelCount = compact ? 800 * 600 : nil
+        let size = try bloom.resolution(width: target.width, height: target.height)
+        if base?.queue !== target.queue || base?.width != size.width || base?.height != size.height {
             let samples = target.device.supportsTextureSampleCount(4) ? 4 : 1
-            let full = try RenderTarget.hdr(queue: target.queue, width: target.width, height: target.height, samples: samples)
-            selected = try RenderTarget.hdr(queue: target.queue, width: target.width, height: target.height)
+            let full = try RenderTarget.hdr(queue: target.queue, width: size.width, height: size.height, samples: samples)
+            selected = try RenderTarget.hdr(queue: target.queue, width: size.width, height: size.height)
             base = full
         }
-        guard let base, let selected, let bloom, let image = base.colorTexture, let source = selected.colorTexture
+        guard let base, let selected, let image = base.colorTexture, let source = selected.colorTexture
         else { throw RenderError.commandFailed("Bloom targets unavailable") }
         camera.aspect = Float(target.width) / Float(target.height)
         let d = distance * max(1, 0.9 / camera.aspect)

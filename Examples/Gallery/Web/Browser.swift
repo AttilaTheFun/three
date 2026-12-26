@@ -281,6 +281,8 @@ struct BrowserPage: View {
 }
 
 private struct ExampleSurface: View {
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
     let id: String
     let page: URL
     @Environment(\.scenePhase) private var phase
@@ -295,7 +297,7 @@ private struct ExampleSurface: View {
             else if let scene, scene.demo == id, phase == .active {
                 let surface = MetalView(maximumDisplayScale: 2) { frame in
                     do {
-                        try scene.draw(frame)
+                        try scene.draw(frame, compact: horizontal == .compact || vertical == .compact)
                         if !drewFrame { drewFrame = true }
                     } catch { failure = "Couldn’t draw this example." }
                 }.task {

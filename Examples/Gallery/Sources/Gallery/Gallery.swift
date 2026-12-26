@@ -119,7 +119,7 @@ final class GalleryScene {
     }
     #endif
 
-    func draw(_ frame: MetalViewFrame) throws {
+    func draw(_ frame: MetalViewFrame, compact: Bool = false) throws {
         if let loadError { throw loadError }
         if proofStarted { return }
         let target = try RenderTarget(frame: frame)
@@ -206,9 +206,8 @@ final class GalleryScene {
             try probe.render(into: target)
         }
         else if let bloom, let renderer {
-            guard try renderer.render(into: target, encode: { command in
-                try bloom.encode(into: target, renderer: renderer, command: command)
-            }) else { return }
+            guard try bloom.render(into: target, renderer: renderer, compact: compact,
+                                   continuous: environment["ISO_THREE_BENCHMARK"] == "1") else { return }
         }
         else if let fox, let renderer {
             // For timing comparisons, sample the same poses on both engines
@@ -288,9 +287,17 @@ struct GalleryView: View {
         #endif
     }
 
+    #if os(macOS)
+    private let compact = false
+    #else
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    private var compact: Bool { horizontal == .compact || vertical == .compact }
+    #endif
+
     private var surface: some View {
         MetalView() { frame in
-            do { try scene.draw(frame) }
+            do { try scene.draw(frame, compact: compact) }
             catch is CancellationError where Task.isCancelled { return }
             catch { failure = String(describing: error) }
         }
