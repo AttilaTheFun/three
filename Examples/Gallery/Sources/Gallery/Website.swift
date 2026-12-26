@@ -109,17 +109,11 @@ private struct SitePage: View {
                 .font(.system(size: compact ? 17 : min(21, max(17, width * 0.045))))
                 .foregroundColor(ink.opacity(0.87)).lineSpacing(5)
                 .padding(.vertical, compact ? 18 : 26)
-            Link(destination: site.url("app/")) {
-                Text("Explore Littlest Tokyo    ↗")
-                    .font(.system(size: 16, weight: .semibold)).foregroundColor(paper)
-                    .padding(.horizontal, 22).padding(.vertical, 17)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(ink))
-            }.buttonStyle(.plain)
             HStack(spacing: 10) {
                 link("iPhone & iPad", site.download("ios.ipa"))
                 Text("·")
                 link("Mac download", site.download("macos.dmg"))
-            }.padding(.top, 9)
+            }
             Text("iOS 17, iPadOS 17 or macOS 14 and later.\nFor your own iPhone, re-sign the IPA with your Apple ID.")
                 .font(.system(size: 13)).foregroundColor(ink.opacity(0.72)).lineSpacing(3)
         }
@@ -198,7 +192,7 @@ private struct SitePage: View {
             if site.page == .quickStart {
                 heading("Quick Start", size: 40)
                 Text("Add Three to your app in Xcode with File → Add Package Dependencies. Use the repository URL below and select the Three library.")
-                Code(text: "https://github.com/AttilaTheFun/three.git")
+                Code(text: Text(verbatim: repository + ".git"))
                 heading("Draw a textured cube")
                 Text("Create the scene once. Place the camera two units in front of the cube, then update its aspect ratio and the cube’s rotation each frame.")
                 Source(url: site.url("CubeDemo.txt"))
@@ -236,10 +230,10 @@ private struct SitePage: View {
 }
 
 private struct Code: View {
-    let text: String
+    let text: Text
     var body: some View {
         ScrollView(.horizontal) {
-            Text(text).font(.system(size: 14, design: .monospaced))
+            text.font(.system(size: 14, design: .monospaced))
                 .textSelection(.enabled).fixedSize().padding(18)
         }
         .background(RoundedRectangle(cornerRadius: 14).fill(Color.gray.opacity(0.13)))
@@ -248,10 +242,11 @@ private struct Code: View {
 
 private struct Source: View {
     let url: URL
+    @Environment(\.colorScheme) private var scheme
     @State private var contents = "Loading Swift…"
 
     var body: some View {
-        Code(text: contents).task {
+        Code(text: SwiftHighlighter.text(contents, dark: scheme == .dark)).task {
             do {
                 let (data, _) = try await URLSession.shared.data(from: url)
                 contents = String(decoding: data, as: UTF8.self)

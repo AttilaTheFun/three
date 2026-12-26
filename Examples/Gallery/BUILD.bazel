@@ -8,7 +8,11 @@ exports_files(["Package.resolved"])
 
 swift_library(
     name = "Gallery",
-    srcs = glob(["Sources/Gallery/*.swift"]),
+    srcs = glob(["Sources/Gallery/*.swift"]) + [
+        # Isomer v0.80.1 excludes the Storybook package from the registry.
+        # Unmodified Apache-2.0 source, examples/isomer/storybook/SwiftHighlighter.swift.
+        "Web/SwiftHighlighter.swift",
+    ],
     alwayslink = True,
     copts = ["-parse-as-library"],
     features = ["swift.enable_v6"],

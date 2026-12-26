@@ -188,8 +188,27 @@ func checkSite(root: String, url: String, output: String) throws {
             print("Live website", id, changed, "pixels changed")
         }
     }
+    // Verify what the DOM displays. A plain Text has all the same source
+    // words, but it loses the distinct colors of keywords and type names.
+    func checkHighlighting(type: String) throws {
+        let script = """
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        const colors = {};
+        while (walker.nextNode()) {
+            const node = walker.currentNode, token = node.data.trim();
+            if (token === "let" || token === arguments[0]) {
+                colors[token] = getComputedStyle(node.parentElement).color;
+            }
+        }
+        return colors.let && colors[arguments[0]] && colors.let !== colors[arguments[0]];
+        """
+        let highlighted = try request(root + "/execute/sync", ["script": script, "args": [type]])
+        guard highlighted as? Bool == true else { throw CaptureError.invalidResponse("Plain Swift code for " + type) }
+    }
     try visit("quick-start/index.html", expecting: ["Draw a textured cube", "final class CubeDemo"])
+    try checkHighlighting(type: "CubeDemo")
     try visit("documentation/index.html", expecting: ["Scenes and cameras", "mesh = try InstancedMesh"])
+    try checkHighlighting(type: "InstancedMesh")
     try visit("examples/index.html", expecting: ["Littlest Tokyo", "Textured cube", "10,000 instances",
                                                 "Lighting and blending", "Embedded GLB"])
 }
