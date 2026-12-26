@@ -276,7 +276,7 @@ public final class Renderer {
                 memory.advanced(by: i * stride).copyMemory(from: bytes.baseAddress!, byteCount: bytes.count)
             }
             if let instances = item.instances {
-                let bytes = instances.count * 16
+                let bytes = item.instanceCount * 5 * MemoryLayout<SIMD4<Float>>.stride
                 if (frame.instances[i]?.length ?? 0) < bytes {
                     frame.instances[i] = device.makeBuffer(length: bytes, options: .storageModeShared)
                     transientAllocations += 1
@@ -333,7 +333,7 @@ public final class Renderer {
             }
             encoder.drawIndexedPrimitives(type: .triangle, indexCount: item.geometry.indices.count,
                 indexType: .uint32, indexBuffer: geometry.indices, indexBufferOffset: 0,
-                instanceCount: item.instances.map { $0.count / 5 } ?? 1)
+                instanceCount: item.instanceCount)
             drawCount += 1
         }
 
