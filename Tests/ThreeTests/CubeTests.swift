@@ -50,7 +50,8 @@ private final class CubeDemo {
             descriptor.storageMode = .private
             descriptor.usage = .renderTarget
             let pass = MTLRenderPassDescriptor()
-            pass.colorAttachments[0].texture = try #require(device.makeTexture(descriptor: descriptor))
+            let multisample = try #require(device.makeTexture(descriptor: descriptor))
+            pass.colorAttachments[0].texture = multisample
             pass.colorAttachments[0].loadAction = .clear
             pass.colorAttachments[0].storeAction = .multisampleResolve
             #expect(throws: RenderError.self) { try RenderTarget(queue: queue, pass: pass) }

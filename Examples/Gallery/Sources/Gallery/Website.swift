@@ -269,7 +269,6 @@ private struct TokyoPreview: View {
 
     @Environment(\.scenePhase) private var phase
     @State private var model: ModelDemo?
-    @Environment(\.displayScale) private var scale
     @State private var renderer: Renderer?
     @State private var color: (any MTLTexture)?
     @State private var drewFrame = false
@@ -282,7 +281,10 @@ private struct TokyoPreview: View {
     // densities, resolve four samples per pixel into this frame’s drawable.
     private func target(_ frame: MetalViewFrame) throws -> RenderTarget {
         let output = frame.texture
-        guard scale < 2, frame.device.supportsTextureSampleCount(4) else {
+        // A window can move to a different display without a layout change.
+        // Use this frame's rounded backing width, not the launch scale.
+        guard output.width < Int((side * 2).rounded()), frame.device.supportsTextureSampleCount(4) else {
+            if color != nil { color = nil }
             return try RenderTarget(frame: frame)
         }
         if color?.width != output.width || color?.height != output.height ||
