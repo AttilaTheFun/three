@@ -15,6 +15,7 @@ public final class Renderer {
     /// black. The multiplier has no effect when tone mapping is disabled.
     public var toneMappingExposure: Float = 1
     private var environment: (any MTLTexture)?
+    private var brdf: (any MTLTexture)?
     private let white: any MTLTexture
 
     private struct PipelineKey: Hashable {
@@ -92,6 +93,14 @@ public final class Renderer {
         white = try Self.upload(device, width: 1, height: 1, bytes: [255, 255, 255, 255], format: .rgba8Unorm)
     }
 
+    private static let brdfTable: [UInt16] = {
+        var table: [UInt16] = []
+        for i in stride(from: 0, to: environmentBRDF.count, by: 2) {
+            table += [environmentBRDF[i], environmentBRDF[i + 1], 0, 0]
+        }
+        return table
+    }()
+
     /// Six prefiltered RGBA16Float cube levels, +X, -X, +Y, -Y, +Z, -Z
     /// in three columns and two rows per level, largest face first (256px).
     public func setEnvironment(rgba16Float bytes: [UInt8]) throws {
@@ -99,11 +108,7 @@ public final class Renderer {
         let texture = try Self.upload(device, width: 768, height: 1008, bytes: bytes, format: .rgba16Float)
         // The second mip occupies only the left half of this row. Keep the
         // BRDF table in unused space so it costs no extra sampler or binding.
-        var table: [UInt16] = []
-        for i in stride(from: 0, to: environmentBRDF.count, by: 2) {
-            table += [environmentBRDF[i], environmentBRDF[i + 1], 0, 0]
-        }
-        table.withUnsafeBytes { data in
+        Self.brdfTable.withUnsafeBytes { data in
             texture.replace(region: MTLRegionMake2D(512, 512, 16, 16), mipmapLevel: 0,
                             withBytes: data.baseAddress!, bytesPerRow: 16 * 8)
         }
@@ -201,15 +206,37 @@ public final class Renderer {
         let lighting = snapshot.lighting
         var packets = snapshot.prepared()
         let visibleCount = packets.count
-        if lighting.directionalCount > 3 && packets.contains(where: \.lit) {
-            throw RenderError.unsupported("More than three directional lights", device: device.name)
+        if lighting.directionalCount + lighting.points.count > 3 &&
+            packets.contains(where: { $0.lit || $0.standard }) {
+            let reason = lighting.points.isEmpty ? "More than three directional lights"
+                : "More than three directional and point lights combined"
+            throw RenderError.unsupported(reason, device: device.name)
         }
+        // Write directional lights first so shadow indices keep their meaning.
+        // A negative cutoff marks a directional light (-1) or unused slot (-2).
+        func light(_ index: Int) -> (SIMD4<Float>, SIMD4<Float>) {
+            if index < lighting.directionalCount {
+                let sun = index == 0 ? lighting.first : (index == 1 ? lighting.second : lighting.third)
+                return (SIMD4(sun.direction, 0), SIMD4(sun.irradiance, -1))
+            }
+            let offset = index - lighting.directionalCount
+            guard offset < lighting.points.count else { return (.zero, [0, 0, 0, -2]) }
+            let point = lighting.points[offset]
+            return (SIMD4(point.position, point.decay), SIMD4(point.intensity, point.distance))
+        }
+        let first = light(0), second = light(1), third = light(2)
         drawCount = 0
         uploadedBytes = 0
         try target.prepareDepth(reusing: &frame.depth)
         let manualTransfer = format == .rgba8Unorm || format == .bgra8Unorm
-        if environment == nil && packets.contains(where: { $0.standard || $0.sky }) {
-            throw RenderError.invalidTarget("Sky and standard materials require a prefiltered environment")
+        if environment == nil {
+            if packets.contains(where: { $0.sky && $0.texture == nil }) {
+                throw RenderError.invalidTarget("Sky needs a map or a prefiltered environment")
+            }
+            if brdf == nil, packets.contains(where: \.standard) {
+                let bytes = Self.brdfTable.withUnsafeBytes { Array($0) }
+                brdf = try Self.upload(device, width: 16, height: 16, bytes: bytes, format: .rgba16Float)
+            }
         }
         // Prepare geometry once for the union of both frusta. The color pass
         // keeps its original ordering and never draws shadow-only casters.
@@ -250,7 +277,8 @@ public final class Renderer {
             let cutoff: Float
             if case .mask(let threshold) = item.alphaMode { cutoff = threshold }
             else { cutoff = -1 }
-            let options = SIMD4<Float>(item.texture?.flipY == true ? 1 : 0, cutoff, 0, 0)
+            let options = SIMD4<Float>(item.texture?.flipY == true ? 1 : 0, cutoff,
+                                       item.side == .double ? 1 : 0, environment == nil ? 0 : 1)
             let output = SIMD4<Float>(toneMapping.shaderMode, max(0, toneMappingExposure),
                                       manualTransfer ? 1 : 0, blend ? 1 : 0)
             let clip = item.clip
@@ -260,9 +288,7 @@ public final class Renderer {
                 clip.x, clip.y, clip.z, clip.w, item.color, options,
                 inverse.x * sign, inverse.y * sign, inverse.z * sign,
                 SIMD4(lighting.ambient, item.lit ? 1 : 0),
-                SIMD4(lighting.first.direction, item.side == .double ? 1 : 0), SIMD4(lighting.first.irradiance, 0),
-                SIMD4(lighting.second.direction, 0), SIMD4(lighting.second.irradiance, 0),
-                SIMD4(lighting.third.direction, 0), SIMD4(lighting.third.irradiance, 0),
+                first.0, first.1, second.0, second.1, third.0, third.1,
                 item.model.x, item.model.y, item.model.z, item.model.w,
                 SIMD4(item.eye, 0), output,
                 item.surface, SIMD4(item.emission, item.occlusion == nil ? 0 : 1),
@@ -367,7 +393,7 @@ public final class Renderer {
                 encoder.setFragmentTexture(frame.shadowMap, index: 1)
             } else if !key.basic {
                 encoder.setFragmentTexture(item.occlusion.flatMap { textures[$0.key] } ?? white, index: 1)
-                encoder.setFragmentTexture(environment ?? white, index: 2)
+                encoder.setFragmentTexture(environment ?? brdf ?? white, index: 2)
                 encoder.setFragmentTexture(item.emissiveMap.flatMap { textures[$0.key] } ?? white, index: 3)
                 encoder.setFragmentSamplerState(samplers[item.emissiveMap?.sampling ?? TextureSampling()], index: 3)
                 encoder.setFragmentSamplerState(samplers[item.occlusion?.sampling ?? TextureSampling()], index: 1)
