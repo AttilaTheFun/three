@@ -15,6 +15,17 @@ export function installMetrics({terrain, count, samples, warm, profile}) {
         return result;
     };
 
+    // The upstream renderer submits the scene to a linear texture first
+    // and only then acquires the canvas for a separate display conversion.
+    // Include both submissions in each interval and callback measurement.
+    let acquired = false;
+    const acquire = GPUCanvasContext.prototype.getCurrentTexture;
+    GPUCanvasContext.prototype.getCurrentTexture = function() {
+        const texture = acquire.call(this);
+        if (this.canvas === canvas) acquired = true;
+        return texture;
+    };
+
     // Profiling is opt-in. Request timestamps only if advertised and collect
     // them in one readback after the run. Never wait for the GPU between frames.
     const request = GPUAdapter.prototype.requestDevice;
@@ -133,8 +144,8 @@ export function installMetrics({terrain, count, samples, warm, profile}) {
     const submit = GPUQueue.prototype.submit;
     GPUQueue.prototype.submit = function(...args) {
         const result = submit.apply(this, args);
-        if (!pending) return result;
-        pending = false;
+        if (!pending || !acquired) return result;
+        pending = acquired = false;
         frames++;
         if (frames >= warm && frames <= warm + samples) {
             const now = performance.now();
