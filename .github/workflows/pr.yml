@@ -19,7 +19,11 @@ jobs:
           /opt/nimbus/bin/nimbus job cache-write --wait-for-job 600
           rc="$(/opt/nimbus/bin/nimbus job bazel-config --no-apple-on-linux)"
           printf 'import %s\n' "$(realpath "$rc")" > .bazelrc.user
-      - run: swift test
+      - name: swift test
+        # On Linux the package has no dependencies, so SwiftPM deletes Package.resolved, which Bazel reads.
+        run: |
+          swift test
+          git checkout -- Package.resolved
       - run: bazel build //:ThreeCore
       - name: Translate MSL and compile the Wasm gallery
         run: |
