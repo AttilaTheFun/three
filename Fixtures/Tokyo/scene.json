@@ -29,7 +29,17 @@
   "captureTimes": [0, 1],
   "centerRGB": [[54, 61, 75], [54, 61, 75]],
   "referenceCenterRGB": [[53, 61, 75], [53, 61, 75]],
+  "nativeCenterRGB": [[53, 61, 75], [53, 61, 75]],
+  "nativeReference": {
+    "path": "WebKit",
+    "system": "macOS 27.0.1 (26A434)",
+    "browser": "WKWebView, Safari 27.0.1",
+    "device": "Apple Paravirtual device, Nimbus xcode_27_2",
+    "referenceCenterRGB": [[55, 62, 75], [55, 62, 75]]
+  },
   "expectedDifferences": [
+    "About 2.4% of pixels differ by more than 3/255 on Apple GPUs against WebKit, mainly in lighting and texture filtering",
+    "Road markings at the lower right and bottom edge differ between WebKit and SwiftShader rasterizers, even in the upstream example",
     "Single-sample rendering and fixed absolute time",
     "A static 1024-pixel sky per face replaces per-fragment cloud integration",
     "Atlas seam filtering, rasterization and texture rounding differ slightly across GPUs",

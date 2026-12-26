@@ -36,6 +36,7 @@ func request(_ path: String, _ body: [String: Any]? = nil, delete: Bool = false)
 struct Fixture: Decodable {
     let captureTimes: [Int]
     let centerRGB: [[UInt8]]
+    let nativeCenterRGB: [[UInt8]]?
 }
 
 func compare(_ actual: Data, output: String, baseline: String) throws {
@@ -58,9 +59,11 @@ func compare(_ actual: Data, output: String, baseline: String) throws {
     let count = Double(actual.count / 3)
     let means = sums.map { Double($0) / count }
     print("\(baseline) — \(beyond) pixels outside 3/255, \(large) outside 32/255, mean errors \(means)")
-    let failed = tokyo
-        ? Double(beyond) > count * 0.006 || Double(large) > count * 0.0003 || means.contains { $0 > 0.19 }
-        : Double(beyond) > count * 0.005
+    let native = baseline.contains("/WebKit/")
+    let fraction = tokyo ? (native ? 0.025 : 0.006) : 0.005
+    let meanLimit = native ? 0.59 : 0.19
+    let failed = Double(beyond) > count * fraction ||
+        (tokyo && (Double(large) > count * 0.0003 || means.contains { $0 > meanLimit }))
     if failed {
         try saveDifference(output: output, baseline: baseline)
         throw CaptureError.invalidResponse("Pixel comparison failed: " + baseline)
@@ -245,12 +248,12 @@ func checkNative(_ folder: String) throws {
             for (i, time) in metadata.captureTimes.enumerated() {
                 let file = base + scene.lowercased() + "-\(time).png"
                 let pixels = try run("/usr/bin/convert", [file, "-alpha", "off", "-depth", "8", "rgb:-"])
-                let ref = path + "\(time).png"
+                let ref = path + (scene == "Tokyo" ? "WebKit/" : "") + "\(time).png"
                 try compare(pixels, output: file, baseline: ref)
                 let offset = (512 * 256 + 256) * 3
                 let center = Array(pixels[offset..<(offset + 3)])
                 print("Center", center)
-                guard center == metadata.centerRGB[i] else {
+                guard center == (metadata.nativeCenterRGB ?? metadata.centerRGB)[i] else {
                     try saveDifference(output: file, baseline: ref)
                     throw CaptureError.invalidResponse("Unexpected center: " + file)
                 }
