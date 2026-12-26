@@ -288,7 +288,8 @@ func checkSite(root: String, url: String, output: String) throws {
         const colors = {};
         while (walker.nextNode()) {
             const node = walker.currentNode, token = node.data.trim();
-            if (token === "let" || token === arguments[0]) {
+            if ((token === "let" || token === arguments[0]) && node.parentElement.getBoundingClientRect().width &&
+                getComputedStyle(node.parentElement).fontFamily.toLowerCase().includes("mono")) {
                 colors[token] = getComputedStyle(node.parentElement).color;
             }
         }
@@ -297,6 +298,22 @@ func checkSite(root: String, url: String, output: String) throws {
         let highlighted = try request(root + "/execute/sync", ["script": script, "args": [type]])
         guard highlighted as? Bool == true else { throw CaptureError.invalidResponse("Plain Swift code for " + type) }
     }
+    // A fast Wasm startup can mask missing examples in the initial HTML.
+    try command("Network.enable", [:])
+    try command("Network.setBlockedURLs", ["urls": ["*boot.js*", "*app.wasm*"]])
+    for (path, snippet, type) in [("quick-start/", "final class CubeDemo", "CubeDemo"),
+                                  ("documentation/", "let scene = Scene()", "PerspectiveCamera")] {
+        _ = try request(root + "/url", ["url": url + path])
+        let content = try request(root + "/execute/sync", ["script": """
+            return !!document.querySelector("[data-iso-prebuilt]") && document.body.innerText.includes(arguments[0])
+                && !document.body.innerText.includes("Loading Swift");
+            """, "args": [snippet]])
+        guard content as? Bool == true else {
+            throw CaptureError.invalidResponse("Missing prerendered Swift at " + path)
+        }
+        try checkHighlighting(type: type)
+    }
+    try command("Network.setBlockedURLs", ["urls": [String]()])
     try visit("quick-start/index.html", expecting: ["Draw a textured cube", "final class CubeDemo"])
     try checkHighlighting(type: "CubeDemo")
     func choose(_ label: String) throws {
