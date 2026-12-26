@@ -51,7 +51,7 @@ jobs:
           cp ../../.bazelrc.user .
           bazel build //:all
           root="$(bazel info execution_root)"
-          for tool in sign release rcodesign dmg mac_vm tests_proof proof_diff; do
+          for tool in sign release rcodesign dmg mac_vm tests_proof proof_diff gallery_settings; do
             files="$(bazel cquery --output=files "//:$tool")"
             path="${files%%$'\n'*}"
             test -x "$root/$path"
@@ -68,7 +68,7 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Build unsigned Apple apps and capture Release on Metal
         run: |
-          cmp Package.resolved Examples/Gallery/Package.resolved
+          cmp Package.resolved Dependencies/Package.resolved
           mkdir -p "$RUNNER_TEMP/three/Tools"
           cp -R Package.swift Package.resolved Sources Tests Examples "$RUNNER_TEMP/three/"
           cp Tools/NativeProof.swift "$RUNNER_TEMP/three/Tools/"
@@ -121,12 +121,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: '"$BUILD_TOOLS_PROOF_DIFF" make .ci/proof.zip --out .ci/proof-diff.json'
       - name: Sign once and notarize the Mac app
+        env:
+          THREE_APP_GROUP: ${{ vars.THREE_APP_GROUP }}
+          THREE_APPLICATIONS_BUNDLE_IDS: ${{ vars.THREE_APPLICATIONS_BUNDLE_IDS }}
+          THREE_SHARED_CLIENT_ID: ${{ vars.THREE_SHARED_CLIENT_ID }}
+          THREE_SHARED_SERVICE: ${{ vars.THREE_SHARED_SERVICE }}
         run: |
+          settings="$(mktemp -d)"
+          trap 'rm -rf "$settings"' EXIT
+          (cd "$settings" && "$BUILD_TOOLS_GALLERY_SETTINGS")
           keys="$(/opt/nimbus/bin/nimbus job secrets-fetch apple-development-p12 apple-developer-id-p12 \
             apple-notary-key apple-notary-key-id apple-notary-issuer "$APPLE_PROFILES_SECRET" | tail -1)"
-          trap 'rm -rf "$keys"' EXIT
+          trap 'rm -rf "$keys" "$settings"' EXIT
           mkdir "$RUNNER_TEMP/assets"
           "$BUILD_TOOLS_SIGN" apple --keys "$keys" --app Three --ipa-kind development --variant Production \
+            --add-infoplist "$settings/info.json" --add-groups "$settings/groups.json" \
             --rcodesign "$BUILD_TOOLS_RCODESIGN" --dmg "$BUILD_TOOLS_DMG" \
             --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" \
             --out "$RUNNER_TEMP/assets" .ci/packages/Three.ipa .ci/packages/Three.zip

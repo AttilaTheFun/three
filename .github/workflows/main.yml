@@ -16,9 +16,9 @@ jobs:
           /opt/nimbus/bin/nimbus job cache-write --wait-for-job 600
           rc="$(/opt/nimbus/bin/nimbus job bazel-config --no-apple-on-linux)"
           printf 'import %s\n' "$(realpath "$rc")" > .bazelrc.user
-      - name: Check that both Package.resolved files are the same
+      - name: Check that the library and Wasm dependency pins agree
         # Before swift test: on Linux the package has no dependencies, so SwiftPM deletes the root one.
-        run: cmp Package.resolved Examples/Gallery/Package.resolved
+        run: cmp Package.resolved Dependencies/Package.resolved
       - run: swift test
       - run: bazel build //:ThreeCore
       - name: Translate MSL and compile the Wasm gallery
