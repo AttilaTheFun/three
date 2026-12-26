@@ -36,7 +36,7 @@ extension AppleCapture {
         let height: Int
         let warmup: Int
         let packed: Bool?
-        let allocatedMetalBytes: Int
+        let allocatedMetalBytes: Int?
         let serializedFramesPerSecond: Double
         let cpuThroughSubmit: Distribution?
         let gpu: Distribution?
@@ -96,10 +96,12 @@ extension AppleCapture {
         }
 
         let elapsed = clock.systemUptime - measurementStart
+        // The iOS Simulator can report zero even with live textures and buffers.
+        let allocated = queue.device.currentAllocatedSize
         let result = Measurements(device: queue.device.name, demo: demo, count: count ?? 130050,
                                   width: width, height: height, warmup: warmup,
                                   packed: particles == nil ? nil : packed,
-                                  allocatedMetalBytes: queue.device.currentAllocatedSize,
+                                  allocatedMetalBytes: allocated > 0 ? allocated : nil,
                                   serializedFramesPerSecond: Double(samples) / elapsed,
                                   cpuThroughSubmit: Distribution(readings.map(\.submitMS), expected: samples),
                                   gpu: Distribution(readings.compactMap(\.gpuMS), expected: samples),
