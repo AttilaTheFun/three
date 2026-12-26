@@ -56,6 +56,7 @@ public struct TextureSnapshot: Sendable {
     public let rgba: [UInt8]
     public let colorSpace: ColorSpace
     public let flipY: Bool
+    public let sampling: TextureSampling
 
     @MainActor init(_ texture: Texture) {
         key = AssetKey(texture)
@@ -64,6 +65,7 @@ public struct TextureSnapshot: Sendable {
         rgba = texture.rgba
         colorSpace = texture.colorSpace
         flipY = texture.flipY
+        sampling = texture.sampling
     }
 }
 
@@ -77,7 +79,13 @@ public struct DrawPacket: Sendable {
     public let clip: Matrix4
     public let mirrored: Bool
     public let inverseWorld: Matrix4?
-    public let lit: Bool
+    public let lit, standard, sky: Bool
+    public let model: Matrix4
+    public let eye: Vector3
+    public let emissiveMap: TextureSnapshot?
+    public let occlusion: TextureSnapshot?
+    public let surface: SIMD4<Float>
+    public let emission: Vector3
     public let color: SIMD4<Float>
     public let side: Side
     public let alphaMode: AlphaMode
@@ -85,7 +93,7 @@ public struct DrawPacket: Sendable {
     let depth: Float
     let order: Int
 
-    @MainActor init(mesh: Mesh, view: Matrix4, projection: Matrix4) {
+    @MainActor init(mesh: Mesh, eye: Vector3, view: Matrix4, projection: Matrix4) {
         id = mesh.id
         geometryKey = AssetKey(mesh.geometry)
         geometry = mesh.geometry.data
@@ -96,7 +104,16 @@ public struct DrawPacket: Sendable {
         clip = projection * modelView
         mirrored = mesh.matrixWorld.determinant3 < 0
         lit = material is MeshLambertMaterial
-        inverseWorld = lit ? mesh.matrixWorld.invertedAffine() : nil
+        let physical = material as? MeshStandardMaterial
+        standard = physical != nil
+        sky = material is SkyMaterial
+        self.eye = eye
+        model = mesh.matrixWorld
+        emissiveMap = physical?.emissiveMap.map { TextureSnapshot($0) }
+        occlusion = physical?.aoMap.map { TextureSnapshot($0) }
+        emission = physical?.emissive ?? .zero
+        surface = [physical?.metalness ?? 0, physical?.roughness ?? 1, standard ? 1 : (sky ? 2 : 0), (sky && texture != nil) || physical?.aoUsesUV1 == true ? 1 : 0]
+        inverseWorld = lit || standard ? mesh.matrixWorld.invertedAffine() : nil
         color = SIMD4(material.color, material.opacity)
         side = material.side
         alphaMode = material.alphaMode
@@ -144,7 +161,7 @@ public struct SceneSnapshot: Sendable {
             guard node.visible else { return }
             if let light = node as? Light { lights.add(light) }
             if let mesh = node as? Mesh {
-                items.append(DrawPacket(mesh: mesh, view: view, projection: projection))
+                items.append(DrawPacket(mesh: mesh, eye: camera.matrixWorld.w.xyz, view: view, projection: projection))
             }
             for child in node.children { visit(child) }
         }

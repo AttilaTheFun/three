@@ -17,6 +17,10 @@ extension Renderer {
         float4 color2;
         float4 direction3;
         float4 color3;
+        float4x4 model;
+        float4 eye;
+        float4 properties;
+        float4 emission;
     };
 
     struct Surface {
@@ -24,6 +28,8 @@ extension Renderer {
         float2 uv;
         float3 normal;
         float4 color;
+        float2 uv1;
+        float3 view;
     };
 
     vertex Surface meshVertex(uint id [[vertex_id]], uint instance [[instance_id]],
@@ -39,6 +45,9 @@ extension Renderer {
         float4 axisY = records[start+1u];
         float4 axisZ = records[start+2u];
         float4 local = axisX * p.x + axisY * p.y + axisZ * p.z + records[start+3u];
+        float4 world = draw.model * local;
+        result.view = draw.eye.xyz - world.xyz;
+        result.uv1 = float2(vertices[i+8u], vertices[i+9u]);
         result.position = draw.clip * local;
         result.color = records[start+4u];
         result.uv = float2(vertices[i+6u], mix(v, 1.0 - v, draw.options.x));
@@ -56,11 +65,95 @@ extension Renderer {
         return 1.055 * pow(value, 0.416666667) - 0.055;
     }
 
+    // Map a world-space direction to a clamped texel in the 3 x 2 cube atlas.
+    float2 environmentUV(float3 d, float lod) {
+        float3 a = abs(d);
+        float2 face = float2(0.0, 0.0);
+        float2 coord = float2(0.0, 0.0);
+        if (a.x >= a.y && a.x >= a.z) {
+            if (d.x > 0.0) { coord = float2(-d.z, -d.y) / a.x; }
+            else { face = float2(1.0, 0.0); coord = float2(d.z, -d.y) / a.x; }
+        } else if (a.y >= a.z) {
+            if (d.y > 0.0) { face = float2(2.0, 0.0); coord = float2(d.x, d.z) / a.y; }
+            else { face = float2(0.0, 1.0); coord = float2(d.x, -d.z) / a.y; }
+        } else {
+            if (d.z > 0.0) { face = float2(1.0, 1.0); coord = float2(d.x, -d.y) / a.z; }
+            else { face = float2(2.0, 1.0); coord = float2(-d.x, -d.y) / a.z; }
+        }
+        float extent = 256.0 * exp2(-lod);
+        float2 within = clamp((coord * 0.5 + float2(0.5)) * extent, float2(0.5), float2(extent - 0.5));
+        return (face * extent + within + float2(0.0, 1024.0 - 4.0 * extent)) / float2(768.0, 1008.0);
+    }
+
+    float3 aces(float3 c) {
+        float3 v = float3(dot(c, float3(0.59719, 0.35458, 0.04823)),
+                          dot(c, float3(0.07600, 0.90834, 0.01566)),
+                          dot(c, float3(0.02840, 0.13383, 0.83777))) / 0.6;
+        float3 a = v * (v + float3(0.0245786)) - float3(0.000090537);
+        float3 b = v * (0.983729 * v + float3(0.4329510)) + float3(0.238081);
+        float3 fit = a / b;
+        float3 outRGB = float3(dot(fit, float3(1.60475, -0.53108, -0.07367)),
+                               dot(fit, float3(-0.10208, 1.10813, -0.00605)),
+                               dot(fit, float3(-0.00327, -0.07276, 1.07602)));
+        return clamp(outRGB, float3(0.0), float3(1.0));
+    }
+
+    float3 scattering(float3 f0, float2 dfg) {
+        float3 single = f0 * dfg.x + float3(dfg.y);
+        float3 average = f0 + (float3(1.0) - f0) * 0.047619;
+        return single / (float3(1.0) - (1.0 - dfg.x - dfg.y) * average);
+    }
+
+    float3 occlusion(float visibility, float3 albedo) {
+        float3 a = 2.0404 * albedo - float3(0.3324);
+        float3 b = -4.7951 * albedo + float3(0.6417);
+        float3 c = 2.7552 * albedo + float3(0.6903);
+        return max(float3(visibility), ((visibility * a + b) * visibility + c) * visibility);
+    }
+
     fragment float4 meshFragment(Surface input [[stage_in]], constant Draw &draw [[buffer(1)]],
-                                 texture2d<float> image [[texture(0)]], sampler linearSampler [[sampler(0)]]) {
+                                 bool facing [[front_facing]], texture2d<float> image [[texture(0)]],
+                                 texture2d<float> ao [[texture(1)]], texture2d<float> sky [[texture(2)]],
+                                 sampler linearSampler [[sampler(0)]], sampler aoSampler [[sampler(1)]],
+                                 texture2d<float> emissive [[texture(3)]], sampler emissiveSampler [[sampler(3)]],
+                                 sampler skySampler [[sampler(2)]]) {
         float4 color = image.sample(linearSampler, input.uv) * draw.tint * input.color;
         if (color.a < draw.options.y) { discard_fragment(); }
-        if (draw.ambient.w > 0.5) {
+        if (draw.properties.z > 1.5) {
+            float2 uv = environmentUV(-input.view, 0.0);
+            if (draw.properties.w > 0.5) {
+                float3 packedSky = image.sample(linearSampler, uv * float2(1.0, 1.96875)).rgb;
+                color = float4(exp2(3.0 * packedSky) - float3(1.0), 1.0);
+            } else {
+                color = float4(sky.sample(skySampler, uv).rgb, 1.0);
+            }
+        } else if (draw.properties.z > 0.5) {
+            float3 n = normalize(input.normal);
+            if (!facing) { n = -n; }
+            float3 v = normalize(input.view);
+            float nv = clamp(dot(n, v), 0.0, 1.0);
+            float3 delta = max(abs(dfdx(n)), abs(dfdy(n)));
+            float rough = min(max(draw.properties.y, 0.045) + max(max(delta.x, delta.y), delta.z), 1.0);
+            float metalness = draw.properties.x;
+            float lod = 5.0 * rough * (2.0 - rough);
+            float3 r = normalize(mix(2.0 * nv * n - v, n, rough * rough * rough * rough));
+            float3 lo = sky.sample(skySampler, environmentUV(r, floor(lod))).rgb;
+            float3 hi = sky.sample(skySampler, environmentUV(r, ceil(lod))).rgb;
+            float3 specular = mix(lo, hi, lod - floor(lod));
+            float3 diffuse = sky.sample(skySampler, environmentUV(n, 5.0)).rgb;
+            float2 lookup = clamp(float2(rough, nv) * 16.0, float2(0.5), float2(15.5));
+            float2 dfg = sky.sample(skySampler, (lookup + float2(512.0)) / float2(768.0, 1008.0)).rg;
+            float3 dielectric = scattering(float3(0.04), dfg);
+            float3 conductor = scattering(color.rgb, dfg);
+            float3 reflected = specular * mix(dielectric, conductor, metalness);
+            float3 scattered = diffuse * color.rgb * (1.0 - metalness) * (float3(1.0) - dielectric);
+            float visibility = ao.sample(aoSampler, mix(input.uv, input.uv1, draw.properties.w)).r;
+            float specVisibility = clamp(pow(nv + visibility, exp2(-16.0 * rough - 1.0)) - 1.0 + visibility, 0.0, 1.0);
+            scattered *= occlusion(visibility, color.rgb * (1.0 - metalness));
+            reflected *= occlusion(specVisibility, mix(float3(0.04), color.rgb, metalness));
+            float3 emission = emissive.sample(emissiveSampler, input.uv).rgb * draw.emission.rgb;
+            color = float4(scattered + reflected + emission, color.a);
+        } else if (draw.ambient.w > 0.5) {
             float3 unitNormal = normalize(input.normal);
             float cosine = max(dot(unitNormal, draw.lightDirection.xyz), 0.0);
             float3 irradiance = draw.ambient.rgb + draw.lightColor.rgb * cosine;
@@ -68,6 +161,7 @@ extension Renderer {
             irradiance += draw.color3.rgb * max(dot(unitNormal, draw.direction3.xyz), 0.0);
             color = float4(color.rgb * irradiance * 0.318309886, color.a);
         }
+        if (draw.eye.w > 0.5) { color = float4(aces(color.rgb), color.a); }
         if (draw.options.z > 0.5) {
             color = float4(encodeChannel(color.r), encodeChannel(color.g), encodeChannel(color.b), color.a);
         }

@@ -6,8 +6,10 @@ public final class Renderer {
     public let device: any MTLDevice
     private let slots = FramePool()
     private let library: any MTLLibrary
-    private let sampler: any MTLSamplerState
+    private var samplers: [TextureSampling: any MTLSamplerState] = [:]
     private let identity: any MTLBuffer
+    public var toneMapping: ToneMapping = .none
+    private var environment: (any MTLTexture)?
     private let white: any MTLTexture
 
     private struct PipelineKey: Hashable {
@@ -51,11 +53,30 @@ public final class Renderer {
         let descriptor = MTLSamplerDescriptor()
         descriptor.minFilter = .linear
         descriptor.magFilter = .linear
+
         guard let sampler = device.makeSamplerState(descriptor: descriptor) else {
             throw RenderError.unsupported("Linear sampler", device: device.name)
         }
-        self.sampler = sampler
+        samplers[TextureSampling()] = sampler
         white = try Self.upload(device, width: 1, height: 1, bytes: [255, 255, 255, 255], format: .rgba8Unorm)
+    }
+
+    /// Six prefiltered RGBA16Float cube levels, +X, -X, +Y, -Y, +Z, -Z
+    /// in three columns and two rows per level, largest face first (256px).
+    public func setEnvironment(rgba16Float bytes: [UInt8]) throws {
+        guard bytes.count == 768 * 1008 * 8 else { throw AssetError.invalidDimension }
+        let texture = try Self.upload(device, width: 768, height: 1008, bytes: bytes, format: .rgba16Float)
+        // The second mip occupies only the left half of this row. Keep the
+        // BRDF table in unused space so it costs no extra sampler or binding.
+        var table: [UInt16] = []
+        for i in stride(from: 0, to: environmentBRDF.count, by: 2) {
+            table += [environmentBRDF[i], environmentBRDF[i + 1], 0, 0]
+        }
+        table.withUnsafeBytes { data in
+            texture.replace(region: MTLRegionMake2D(512, 512, 16, 16), mipmapLevel: 0,
+                            withBytes: data.baseAddress!, bytesPerRow: 16 * 8)
+        }
+        environment = texture
     }
 
     @discardableResult
@@ -119,8 +140,12 @@ public final class Renderer {
         uploadedBytes = 0
         try target.prepareDepth(reusing: &frame.depth)
         let manualTransfer = format == .rgba8Unorm || format == .bgra8Unorm
-        guard packets.count <= Int.max / 256 else { throw AssetError.sizeOverflow }
-        let size = max(1, packets.count) * 256
+        if environment == nil && packets.contains(where: { $0.standard || $0.sky }) {
+            throw RenderError.invalidTarget("Sky and standard materials require a prefiltered environment")
+        }
+        let stride = 512
+        guard packets.count <= Int.max / stride else { throw AssetError.sizeOverflow }
+        let size = max(1, packets.count) * stride
         transientBytes = size
         transientAllocations = 0
         if (frame.uniforms?.length ?? 0) < size {
@@ -150,9 +175,12 @@ public final class Renderer {
                 SIMD4(lighting.first.direction, 0), SIMD4(lighting.first.irradiance, 0),
                 SIMD4(lighting.second.direction, 0), SIMD4(lighting.second.irradiance, 0),
                 SIMD4(lighting.third.direction, 0), SIMD4(lighting.third.irradiance, 0),
+                item.model.x, item.model.y, item.model.z, item.model.w,
+                SIMD4(item.eye, toneMapping == .acesFilmic ? 1 : 0),
+                item.surface, SIMD4(item.emission, item.occlusion == nil ? 0 : 1),
             ]
             data.withUnsafeBytes { bytes in
-                memory.advanced(by: i * 256).copyMemory(from: bytes.baseAddress!, byteCount: bytes.count)
+                memory.advanced(by: i * stride).copyMemory(from: bytes.baseAddress!, byteCount: bytes.count)
             }
             if let instances = item.instances {
                 let bytes = instances.count * 16
@@ -173,11 +201,21 @@ public final class Renderer {
                 buffers[item.geometryKey] = try Buffers(vertices: buffer(item.geometry.packed),
                                                         indices: buffer(item.geometry.indices))
             }
-            if let texture = item.texture {
+            for texture in [item.texture, item.occlusion, item.emissiveMap].compactMap({ $0 }) {
+                try prepareSampler(texture.sampling)
                 textureKeys.insert(texture.key)
                 if textures[texture.key] == nil {
-                    textures[texture.key] = try Self.upload(device, width: texture.width, height: texture.height,
-                        bytes: texture.rgba, format: texture.colorSpace == .sRGB ? .rgba8Unorm_srgb : .rgba8Unorm)
+                    let uploaded = try Self.upload(device, width: texture.width, height: texture.height,
+                        bytes: texture.rgba, format: texture.colorSpace == .sRGB ? .rgba8Unorm_srgb : .rgba8Unorm,
+                        mipmapped: texture.sampling.mip != nil)
+                    if texture.sampling.mip != nil {
+                        guard let blit = command.makeBlitCommandEncoder() else {
+                            throw RenderError.commandFailed("Cannot generate mipmaps")
+                        }
+                        blit.generateMipmaps(for: uploaded)
+                        blit.endEncoding()
+                    }
+                    textures[texture.key] = uploaded
                     uploadedBytes += texture.rgba.count
                 }
             }
@@ -201,11 +239,17 @@ public final class Renderer {
             case .double: encoder.setCullMode(.none)
             }
             encoder.setVertexBuffer(geometry.vertices, offset: 0, index: 0)
-            encoder.setVertexBuffer(uniforms, offset: i * 256, index: 1)
+            encoder.setVertexBuffer(uniforms, offset: i * stride, index: 1)
             encoder.setVertexBuffer(item.instances == nil ? identity : frame.instances[i], offset: 0, index: 2)
-            encoder.setFragmentBuffer(uniforms, offset: i * 256, index: 1)
+            encoder.setFragmentBuffer(uniforms, offset: i * stride, index: 1)
             encoder.setFragmentTexture(item.texture.flatMap { textures[$0.key] } ?? white, index: 0)
-            encoder.setFragmentSamplerState(sampler, index: 0)
+            encoder.setFragmentTexture(item.occlusion.flatMap { textures[$0.key] } ?? white, index: 1)
+            encoder.setFragmentTexture(environment ?? white, index: 2)
+            encoder.setFragmentTexture(item.emissiveMap.flatMap { textures[$0.key] } ?? white, index: 3)
+            encoder.setFragmentSamplerState(samplers[item.emissiveMap?.sampling ?? TextureSampling()], index: 3)
+            encoder.setFragmentSamplerState(samplers[item.texture?.sampling ?? TextureSampling()], index: 0)
+            encoder.setFragmentSamplerState(samplers[item.occlusion?.sampling ?? TextureSampling()], index: 1)
+            encoder.setFragmentSamplerState(samplers[TextureSampling()], index: 2)
             encoder.drawIndexedPrimitives(type: .triangle, indexCount: item.geometry.indices.count,
                 indexType: .uint32, indexBuffer: geometry.indices, indexBufferOffset: 0,
                 instanceCount: item.instances.map { $0.count / 5 } ?? 1)
@@ -226,19 +270,40 @@ public final class Renderer {
     }
 
     private static func upload(_ device: any MTLDevice, width: Int, height: Int,
-                               bytes: [UInt8], format: MTLPixelFormat) throws -> any MTLTexture {
+                               bytes: [UInt8], format: MTLPixelFormat, mipmapped: Bool = false) throws -> any MTLTexture {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: format, width: width, height: height, mipmapped: false)
-        descriptor.usage = .shaderRead
+            pixelFormat: format, width: width, height: height, mipmapped: mipmapped)
+        descriptor.usage = mipmapped ? [.shaderRead, .renderTarget] : .shaderRead
         descriptor.storageMode = .shared
         guard let texture = device.makeTexture(descriptor: descriptor) else {
             throw RenderError.unsupported("Texture format \(format)", device: device.name)
         }
         bytes.withUnsafeBytes {
             texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
-                            withBytes: $0.baseAddress!, bytesPerRow: width * 4)
+                            withBytes: $0.baseAddress!, bytesPerRow: width * (format == .rgba16Float ? 8 : 4))
         }
         return texture
+    }
+
+    private func prepareSampler(_ key: TextureSampling) throws {
+        guard samplers[key] == nil else { return }
+        func addressMode(_ value: TextureSampling.Wrap) -> MTLSamplerAddressMode {
+            switch value {
+            case .clampToEdge: .clampToEdge
+            case .repeatUV: .repeat
+            case .mirroredRepeat: .mirrorRepeat
+            }
+        }
+        let descriptor = MTLSamplerDescriptor()
+        descriptor.sAddressMode = addressMode(key.wrapS)
+        descriptor.tAddressMode = addressMode(key.wrapT)
+        descriptor.magFilter = key.mag == .linear ? .linear : .nearest
+        descriptor.minFilter = key.min == .linear ? .linear : .nearest
+        if let mip = key.mip { descriptor.mipFilter = mip == .linear ? .linear : .nearest }
+        guard let state = device.makeSamplerState(descriptor: descriptor) else {
+            throw RenderError.unsupported("Texture sampling", device: device.name)
+        }
+        samplers[key] = state
     }
 
     private func preparePipeline(_ format: MTLPixelFormat, blend: Bool, write: Bool) throws {
