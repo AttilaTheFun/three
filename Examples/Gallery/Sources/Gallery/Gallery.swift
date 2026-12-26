@@ -36,6 +36,7 @@ final class GalleryScene {
     private let environment = ProcessInfo.processInfo.environment
 
     let demo: String
+    var meter: FrameMeter?
 
     init(demo: String? = nil) {
         self.demo = demo ?? environment["ISO_THREE_DEMO"] ?? "tokyo"
@@ -185,10 +186,10 @@ final class GalleryScene {
             try probe.render(into: target)
         }
         else if let model, let renderer {
-            try model.draw(time: time, target: target, renderer: renderer, interactive: interactive)
+            guard try model.draw(time: time, target: target, renderer: renderer, interactive: interactive) else { return }
         }
         else if let instances, let renderer {
-            try instances.draw(time: time, target: target, renderer: renderer)
+            guard try instances.draw(time: time, target: target, renderer: renderer) else { return }
         }
         else if let attractors {
             attractors.paused = showsPicker && particlesPaused
@@ -196,14 +197,18 @@ final class GalleryScene {
         }
         else if let terrain, let renderer {
             terrain.prepare(target)
-            try renderer.render(terrain.scene, camera: terrain.camera, into: target)
+            guard try renderer.render(terrain.scene, camera: terrain.camera, into: target) else { return }
         }
         else if let lighting, let renderer {
-            try renderer.render(lighting.scene, camera: lighting.camera, into: target)
+            guard try renderer.render(lighting.scene, camera: lighting.camera, into: target) else { return }
         }
         else if let cube, let renderer {
-            try cube.draw(time: time, target: target, renderer: renderer)
+            guard try cube.draw(time: time, target: target, renderer: renderer) else { return }
         }
+        else { return }
+        // Particles draw once to a linear texture, then once to the display.
+        meter?.submit(at: ProcessInfo.processInfo.systemUptime, draws: renderer?.drawCount ?? 2,
+                      width: target.width, height: target.height)
     }
 }
 
@@ -232,6 +237,7 @@ struct GalleryView: View {
     @State private var scene = GalleryScene()
     @State private var loaded = false
     @State private var paused = false
+    @State private var choosing = false
     @State private var failure: String?
 
     // The DOM host installs its device when the first MetalView mounts.
@@ -315,7 +321,10 @@ struct GalleryView: View {
             }
         }
         .overlay(alignment: .topLeading) {
-            if scene.showsPicker { ExamplePicker(current: scene.demo, choose: select) }
+            if scene.showsPicker { ExamplePicker(current: scene.demo, choose: select, expanded: $choosing) }
+        }
+        .overlay(alignment: .topTrailing) {
+            if scene.showsPicker { StatisticsPanel(scene: scene, obscured: choosing) }
         }
         .onAppear { load(scene) }
         .onOpenURL { url in

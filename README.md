@@ -22,6 +22,8 @@ Choose a scene from the menu in the upper left. For a direct launch, set `ISO_TH
 
 Set `ISO_THREE_DEMO=instances` to run [dynamic instancing](Fixtures/Instances/README.md) or `ISO_THREE_DEMO=lighting` for the orthographic transparency test.
 
+Choose **FPS** in the gallery or an embedded example to see submissions per second, median and p95 frame intervals, draw calls and render resolution. The panel samples successful submissions and updates once a second. It excludes loading and resets after resizes or long pauses. Use the benchmark tools for GPU timings.
+
 Set `ISO_THREE_DEMO=attractors` for [262,144 GPU-simulated particles](Fixtures/Attractors/README.md). The same guide covers steady-state WebGPU comparisons with three.js for both particles and terrain.
 
 Set `ISO_THREE_DEMO=terrain` to explore [terrain raycasting](Examples/Gallery/Sources/Gallery/TerrainDemo.swift). Drag to orbit and release to place the cyan cone on the nearest face at the center of the view. Pinch to zoom. On Apple devices you can also tap or click a point on the terrain. A miss hides the cone.

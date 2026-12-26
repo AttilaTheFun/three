@@ -64,11 +64,12 @@ final class InstancesDemo {
         }
     }
 
-    func draw(time: Double, target: RenderTarget, renderer: Renderer) throws {
+    @discardableResult
+    func draw(time: Double, target: RenderTarget, renderer: Renderer) throws -> Bool {
         let start = ProcessInfo.processInfo.systemUptime
         try update(time: time, width: target.width, height: target.height)
         target.pass.colorAttachments[0].clearColor = MTLClearColorMake(173.0/255, 216.0/255, 230.0/255, 1)
-        guard try renderer.render(scene, camera: camera, into: target) else { return }
+        guard try renderer.render(scene, camera: camera, into: target) else { return false }
         let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
         guard renderer.drawCount == 1 else { throw RenderError.commandFailed("Expected one instanced draw") }
         submitted += 1
@@ -77,5 +78,6 @@ final class InstancesDemo {
             samples.sort()
             print("Three instances=\(mesh.count) cpuMedianMs=\((samples[29]+samples[30])/2) cpuP95Ms=\(samples[56]) draws=\(renderer.drawCount) staticBytes=\(renderer.uploadedBytes) transientBytes=\(renderer.transientBytes) allocations=\(renderer.transientAllocations)")
         }
+        return true
     }
 }

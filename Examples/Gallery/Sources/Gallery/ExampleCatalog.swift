@@ -32,20 +32,20 @@ let examples = [
 struct ExamplePicker: View {
     let current: String
     let choose: (String) -> Void
-    @State private var expanded = false
+    @Binding var expanded: Bool
     private let panel = Color(red: 0.10, green: 0.10, blue: 0.14).opacity(0.95)
     private let accent = Color(red: 0.50, green: 0.87, blue: 1)
 
     private var toggle: some View {
         Button(action: { expanded.toggle() }) {
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 Image(systemName: "square.grid.2x2")
                 Text(expanded ? "Examples" : (examples.first { $0.id == current }?.title ?? "Examples"))
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                 Image(systemName: expanded ? "chevron.up" : "chevron.down")
                     .font(.system(size: 12, weight: .bold))
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 12)
             .frame(height: 44)
             .background(RoundedRectangle(cornerRadius: 22).fill(panel))
             .contentShape(Rectangle())

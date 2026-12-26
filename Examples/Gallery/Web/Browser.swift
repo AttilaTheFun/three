@@ -309,7 +309,13 @@ private struct ExampleSurface: View {
                 }
                 if waiting && !drewFrame { Text("Waiting for WebGPU. You can still view the Swift source.") }
             } else { ProgressView() }
-        }.task(id: id) {
+        }
+        .overlay(alignment: .topTrailing) {
+            if let scene, scene.demo == id, scene.showsPicker, drewFrame {
+                StatisticsPanel(scene: scene)
+            }
+        }
+        .task(id: id) {
             let next = GalleryScene(demo: id)
             failure = nil
             waiting = false
