@@ -1,0 +1,24 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+load("@isomer//tools/wasm:defs.bzl", "isomer_web_app")
+
+swift_library(
+    name = "Gallery",
+    srcs = glob(["Sources/Gallery/*.swift"]),
+    alwayslink = True,
+    copts = ["-parse-as-library"],
+    features = ["swift.enable_v6"],
+    module_name = "Gallery",
+    deps = [
+        "//:Three",
+        "//:ThreeIsomer",
+        "@isomer//:swift_ui",
+        "@isomer//metal/metal",
+        "@isomer//wasm/libraries/swift_ui:isomer",
+    ],
+)
+
+isomer_web_app(
+    name = "web",
+    index = "index.html",
+    swift_library = ":Gallery",
+)

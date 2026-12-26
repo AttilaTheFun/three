@@ -1,0 +1,119 @@
+// Run in a disposable CI container against the locally served gallery.
+import Foundation
+
+enum CaptureError: Error {
+    case process(String), invalidResponse(String), timedOut
+}
+
+func run(_ executable: String, _ arguments: [String]) throws -> Data {
+    let task = Process(), output = Pipe()
+    task.executableURL = URL(fileURLWithPath: executable)
+    task.arguments = arguments
+    task.standardOutput = output
+    try task.run()
+    let data = output.fileHandleForReading.readDataToEndOfFile()
+    task.waitUntilExit()
+    guard task.terminationStatus == 0 else { throw CaptureError.process(executable) }
+    return data
+}
+
+func request(_ path: String, _ body: [String: Any]? = nil, delete: Bool = false) throws -> Any {
+    var args = ["-s", "--max-time", "60", "http://127.0.0.1:9515/" + path]
+    if let body {
+        let json = try JSONSerialization.data(withJSONObject: body)
+        args += ["-H", "Content-Type: application/json", "--data", String(decoding: json, as: UTF8.self)]
+    }
+    if delete { args += ["-X", "DELETE"] }
+    let data = try run("/usr/bin/curl", args)
+    let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+    guard let value = object?["value"] else { throw CaptureError.invalidResponse(path) }
+    if let failure = value as? [String: Any], failure["error"] != nil, let message = failure["message"] as? String {
+        throw CaptureError.invalidResponse(message)
+    }
+    return value
+}
+
+func capture(url: String, output: String) throws {
+    let driver = Process()
+    driver.executableURL = URL(fileURLWithPath: "/opt/chromedriver/chromedriver")
+    driver.arguments = ["--port=9515"]
+    try driver.run()
+    defer {
+        _ = try? request("shutdown")
+        if driver.isRunning { driver.terminate() }
+        driver.waitUntilExit()
+    }
+    for _ in 0..<100 {
+        if (try? request("status")) != nil { break }
+        Thread.sleep(forTimeInterval: 0.1)
+    }
+    let options: [String: Any] = [
+        "binary": "/opt/chrome/chrome",
+        "args": ["--headless=new", "--no-sandbox", "--disable-dev-shm-usage",
+                 "--enable-unsafe-webgpu", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
+                 "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--ignore-gpu-blocklist"],
+    ]
+    let capabilities: [String: Any] = [
+        "goog:chromeOptions": options, "goog:loggingPrefs": ["browser": "ALL"],
+    ]
+    let session = try request("session", ["capabilities": ["alwaysMatch": capabilities]]) as? [String: Any]
+    guard let id = session?["sessionId"] as? String else { throw CaptureError.invalidResponse("session") }
+    let root = "session/" + id
+    defer { _ = try? request(root, delete: true) }
+    _ = try request(root + "/goog/cdp/execute", [
+        "cmd": "Emulation.setDeviceMetricsOverride",
+        "params": ["width": 512, "height": 512, "deviceScaleFactor": 1, "mobile": false] as [String: Any],
+    ])
+    _ = try request(root + "/url", ["url": url])
+    for _ in 0..<30 {
+        Thread.sleep(forTimeInterval: 1)
+        if let entries = try request(root + "/log", ["type": "browser"]) as? [[String: Any]] {
+            for entry in entries { print(entry["message"] ?? "") }
+        }
+        guard let image = try request(root + "/screenshot") as? String,
+              let data = Data(base64Encoded: image) else { throw CaptureError.invalidResponse("screenshot") }
+        try data.write(to: URL(fileURLWithPath: output))
+        let samples = try run("/usr/bin/convert", [output, "-alpha", "off", "-depth", "8", "rgb:-"])
+        guard samples.count == 512 * 512 * 3 else { throw CaptureError.invalidResponse("size") }
+        func pixel(_ x: Int, _ y: Int) -> [UInt8] {
+            let start = (512 * y + x) * 3
+            return Array(samples[start..<(start + 3)])
+        }
+        let clear = pixel(0, 0), near = pixel(256, 256), far = pixel(341, 256)
+        print("Clear \(clear), near \(near), far \(far)")
+        if clear == [0, 0, 255], near == [55, 0, 0], far == [0, 255, 0] { return }
+    }
+    throw CaptureError.timedOut
+}
+
+func checkGallery() throws {
+    guard CommandLine.arguments.count == 4 else {
+        print("Usage: swift Tools/WebCapture.swift <Isomer server> <site directory> <output.png>")
+        exit(2)
+    }
+    let server = Process()
+    server.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
+    server.arguments = [CommandLine.arguments[2], "8081", "renderer=dom", "--no-open"]
+    try server.run()
+    defer {
+        if server.isRunning { server.terminate() }
+        server.waitUntilExit()
+    }
+    let url = "http://127.0.0.1:8081/"
+    for _ in 0..<50 {
+        if !server.isRunning { throw CaptureError.process("Gallery server") }
+        if (try? run("/usr/bin/curl", ["-fsI", url])) != nil {
+            try capture(url: url, output: CommandLine.arguments[3])
+            return
+        }
+        Thread.sleep(forTimeInterval: 0.1)
+    }
+    throw CaptureError.timedOut
+}
+
+do {
+    try checkGallery()
+} catch {
+    print("Web capture failed: \(error)")
+    exit(1)
+}

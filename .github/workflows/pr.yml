@@ -21,3 +21,16 @@ jobs:
           printf 'import %s\n' "$(realpath "$rc")" > .bazelrc.user
       - run: swift test
       - run: bazel build //:ThreeCore
+      - name: Translate MSL and compile the Wasm gallery
+        run: |
+          bazel run //:ShaderChecks
+          bazel build //Examples/Gallery:web
+      - name: Check the WebGPU pixels with Chrome and SwiftShader
+        run: swift Tools/WebCapture.swift bazel-bin/Examples/Gallery/web bazel-bin/Examples/Gallery/web_site "$RUNNER_TEMP/probe.png"
+      - name: Compile the Apple tests and both gallery apps
+        run: |
+          juicebox-ci up
+          juicebox-ci run -- swift Tools/CheckApple.swift
+      - name: Stop Juicebox
+        if: always()
+        run: juicebox-ci down
