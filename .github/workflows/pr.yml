@@ -30,7 +30,9 @@ jobs:
           bazel build //Examples/Gallery:web
       - name: Check the WebGPU pixels with Chrome and SwiftShader
         run: swift Tools/WebCapture.swift bazel-bin/Examples/Gallery/web bazel-bin/Examples/Gallery/web_site "$RUNNER_TEMP/probe.png"
-      - name: Compile the Apple tests and both gallery apps
+      - name: Build the Mac and iOS simulator apps with Bazel
+        run: bazel build --config=apple_on_linux --macos_cpus=arm64 --ios_multi_cpus=sim_arm64 //Examples/Gallery:macos //Examples/Gallery:ios
+      - name: Compile the package tests against Apple frameworks
         run: |
           juicebox-ci up
           juicebox-ci run -- swift Tools/CheckApple.swift

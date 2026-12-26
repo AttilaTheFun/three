@@ -66,23 +66,28 @@ jobs:
           version="$("$BUILD_TOOLS_RELEASE" version --output "$GITHUB_OUTPUT" --build-number "$plist" "$plist")"
           "$BUILD_TOOLS_RELEASE" check-line "$version"
           echo "VERSION=$version" >> "$GITHUB_ENV"
-      - name: Build unsigned Apple apps and capture Release on Metal
+      - name: Cross-compile the Apple apps and check the bundles
         run: |
           cmp Package.resolved Dependencies/Package.resolved
-          mkdir -p "$RUNNER_TEMP/three/Tools"
-          cp -R Package.swift Package.resolved Sources Tests Examples "$RUNNER_TEMP/three/"
-          cp Tools/NativeProof.swift "$RUNNER_TEMP/three/Tools/"
-          skip=0
-          if [ "$KIND" = prerelease ]; then skip=1; fi
-          "$BUILD_TOOLS_MAC_VM" --folder "$RUNNER_TEMP/three" --env "THREE_BUILD_ONLY=$skip" \
-            --out .ci/packages --out .ci/captures -- swift Tools/NativeProof.swift
-          # nimbus job bazel-config already uses .ci for its downloader and flags.
-          mkdir -p .ci
-          cp -R "$RUNNER_TEMP/three/.ci/." .ci/
-          for package in .ci/packages/Three.ipa .ci/packages/Three.zip; do
-            test -s "$package" || { echo "::error::Missing or empty $package after Mac VM copy-back"; exit 1; }
-          done
-          if [ "$KIND" = release ]; then test -s .ci/captures/tests.txt; fi
+          mkdir -p .ci/packages
+          bazel build -c opt --config=apple_on_linux --macos_cpus=arm64 //Examples/Gallery:macos
+          cp bazel-bin/Examples/Gallery/macos.zip .ci/packages/Three.zip
+          bazel build -c opt --config=apple_on_linux --config=ci_device //Examples/Gallery:ios
+          cp bazel-bin/Examples/Gallery/ios.ipa .ci/packages/Three.ipa
+          swift Tools/CheckBundles.swift .ci/packages "$VERSION"
+      - name: Capture the Bazel-built apps on Apple Metal
+        if: inputs.run == 'release'
+        run: |
+          bazel build -c opt --config=apple_on_linux --ios_multi_cpus=sim_arm64 //Examples/Gallery:ios
+          folder="$RUNNER_TEMP/three"
+          mkdir -p "$folder/Tools" "$folder/.ci/packages"
+          cp -R Package.swift Package.resolved Sources Tests Examples "$folder/"
+          cp Tools/NativeProof.swift "$folder/Tools/"
+          cp .ci/packages/Three.zip "$folder/.ci/packages/"
+          cp bazel-bin/Examples/Gallery/ios.ipa "$folder/.ci/packages/Simulator.ipa"
+          "$BUILD_TOOLS_MAC_VM" --folder "$folder" --out .ci/captures -- swift Tools/NativeProof.swift
+          cp -R "$folder/.ci/captures" .ci/
+          test -s .ci/captures/tests.txt
       - name: Build the optimized Wasm app and capture the Pages image
         run: |
           bazel build -c opt //Examples/Gallery:web
