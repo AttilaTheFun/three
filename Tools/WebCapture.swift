@@ -168,8 +168,16 @@ func interact(root: String, output: String) throws {
     }
     guard marker, varied(terrain) else { throw CaptureError.invalidResponse("Terrain and hit marker") }
 
+    _ = try request(root + "/goog/cdp/execute", [
+        "cmd": "Emulation.setEmulatedMedia",
+        "params": ["features": [["name": "prefers-reduced-motion", "value": "reduce"]]],
+    ])
     try click("Choose example")
     try click("Attractor particles")
+    let seed = try snapshot("particle-seed", width: 960, height: 540)
+    let still = try snapshot("particle-still", width: 960, height: 540)
+    guard seed == still else { throw CaptureError.invalidResponse("Particles moved with Reduce Motion") }
+    try click("Play")
     let first = try snapshot("particles", width: 960, height: 540)
     let second = try snapshot("particles-next", width: 960, height: 540)
     // Exclude both toolbars. The particles occupy a small fraction of the black canvas.

@@ -67,11 +67,20 @@ func galleryControl(_ symbol: String, _ label: String, action: @escaping () -> V
 struct InteractiveDemo<Surface: View>: View {
     let scene: GalleryScene
     let surface: Surface
+    var inline = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
             #if os(WASI)
-            surface.cameraControls(for: scene)
+            if inline {
+                // Keep a touch target for vertical page scrolling on either
+                // side of the orbit gesture, without cropping the scene.
+                surface.overlay {
+                    Color.clear.cameraControls(for: scene).padding(.horizontal, 44)
+                }
+            } else {
+                surface.cameraControls(for: scene)
+            }
             #else
             GeometryReader { proxy in
                 surface.cameraControls(for: scene, size: proxy.size)
@@ -91,7 +100,9 @@ struct InteractiveDemo<Surface: View>: View {
 
 private struct ParticleControls: View {
     let scene: GalleryScene
-    @State private var paused = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pauseOverride: Bool?
+    private var paused: Bool { pauseOverride ?? reduceMotion }
     @State private var spin: Float = 2.75
 
     private func changeSpin(_ delta: Float) {
@@ -106,14 +117,15 @@ private struct ParticleControls: View {
             Text("Spin " + String(spin)).font(.system(size: 14, weight: .semibold))
             galleryControl("plus", "Increase spin") { changeSpin(0.25) }
             galleryControl(paused ? "play.fill" : "pause.fill", paused ? "Play" : "Pause") {
-                paused.toggle()
-                scene.attractors?.paused = paused
+                pauseOverride = !paused
             }
         }
         .foregroundColor(.white)
         .padding(6)
         .background(RoundedRectangle(cornerRadius: 20).fill(Color(red: 0.10, green: 0.10, blue: 0.14).opacity(0.94)))
         .padding(.bottom, 16)
+        .onAppear { scene.particlesPaused = paused }
+        .onChange(of: paused) { _, value in scene.particlesPaused = value }
     }
 }
 

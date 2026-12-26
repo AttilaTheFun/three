@@ -21,6 +21,9 @@ final class GalleryScene {
     private var renderer: Renderer?
     private var instances: InstancesDemo?
     private(set) var attractors: AttractorsDemo?
+    // Keep the seed pose until the controls read the user's motion preference,
+    // including when the Metal device becomes ready after the controls appear.
+    var particlesPaused = true
     private(set) var terrain: TerrainDemo?
     private var lighting: LightingDemo?
     private(set) var model: ModelDemo?
@@ -188,6 +191,7 @@ final class GalleryScene {
             try instances.draw(time: time, target: target, renderer: renderer)
         }
         else if let attractors {
+            attractors.paused = showsPicker && particlesPaused
             try attractors.draw(target)
         }
         else if let terrain, let renderer {

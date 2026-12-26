@@ -211,6 +211,10 @@ struct BrowserPage: View {
             } else {
                 ExampleSurface(id: example.id, page: site.url("app/"))
                     .frame(width: side, height: side).cornerRadius(18)
+                if compact && (example.id == "terrain" || example.id == "attractors") {
+                    Text("Drag the center to orbit. Swipe along either edge to scroll.")
+                        .font(.system(size: 14)).foregroundColor(ink.opacity(0.75))
+                }
             }
         }
     }
@@ -299,7 +303,7 @@ private struct ExampleSurface: View {
                     if !Task.isCancelled && !drewFrame { waiting = true }
                 }
                 if id == "attractors" || id == "terrain" {
-                    InteractiveDemo(scene: scene, surface: surface)
+                    InteractiveDemo(scene: scene, surface: surface, inline: true)
                 } else {
                     surface
                 }
