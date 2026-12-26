@@ -8,15 +8,20 @@ private func swatches() throws -> Data {
     return try Data(contentsOf: root.appendingPathComponent("Examples/Gallery/Sources/Gallery/Assets/Swatches.glb"))
 }
 
-/// Repackage the same embedded payload after editing its JSON only.
-private func changing(_ edit: (inout [String: Any]) -> Void) throws -> Data {
+/// Repackage the fixture after editing its JSON and optionally replacing
+/// the first few floats in the vertex buffer.
+private func changing(vertices: [Float] = [], _ edit: (inout [String: Any]) -> Void) throws -> Data {
     let data = try swatches()
     let length = data.withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 12, as: UInt32.self))) }
     var document = try #require(JSONSerialization.jsonObject(with: data[20..<(20 + length)]) as? [String: Any])
     edit(&document)
     var json = try JSONSerialization.data(withJSONObject: document)
     while !json.count.isMultiple(of: 4) { json.append(0x20) }
-    let bin = data[(20 + length)...]
+    var bin = Data(data[(20 + length)...])
+    if !vertices.isEmpty {
+        // Skip the BIN chunk header. The embedded image follows the geometry.
+        vertices.withUnsafeBytes { bin.replaceSubrange(8..<(8 + $0.count), with: $0) }
+    }
     let words: [UInt32] = [0x46546c67, 2, UInt32(20 + json.count + bin.count), UInt32(json.count), 0x4e4f534a]
     return words.withUnsafeBytes { Data($0) } + json + bin
 }
@@ -117,4 +122,46 @@ private func changing(_ edit: (inout [String: Any]) -> Void) throws -> Data {
     #expect(color.sampling.wrapS == .repeatUV)
     let invalid = try changing { $0["samplers"] = [["minFilter": 9999]] }
     await #expect(throws: GLTFError.malformed("Texture filter")) { try await GLTFLoader().load(invalid) }
+}
+
+
+/// Two triangle faces with disjoint corners and opposite winding.
+@Test @MainActor func nonIndexedTriangles() async throws {
+    let positions: [Float] = [0,0,0, 0,1,0, 0,0,1, 0,0,0, 0,0,1, 0,1,0]
+    func triangles(_ values: [Float], normals: Bool = false) throws -> Data {
+        try changing(vertices: values) {
+            var attributes = ["POSITION": 0]
+            if normals { attributes["NORMAL"] = 1 }
+            $0["meshes"] = [["primitives": [["attributes": attributes]]]]
+            $0["bufferViews"] = [["buffer": 0, "byteLength": values.count * 4]]
+            $0["images"] = []
+            $0["textures"] = []
+            $0["materials"] = []
+            var stream: [String: Any] = ["bufferView": 0, "count": values.count / (normals ? 6 : 3),
+                                         "type": "VEC3", "componentType": 5126]
+            var streams = [stream]
+            if normals {
+                stream["byteOffset"] = values.count * 2
+                streams.append(stream)
+            }
+            $0["accessors"] = streams
+        }
+    }
+    let loader = GLTFLoader()
+    func geometry(_ data: Data) async throws -> GeometryData {
+        let model = try await loader.load(data)
+        let mesh = try #require(model.nodes[1].children.first as? Mesh)
+        return mesh.geometry.data
+    }
+    let faces = try await geometry(triangles(positions))
+    #expect(faces.indices == [0, 1, 2, 3, 4, 5])
+    for i in 0..<6 {
+        let normal = Array(faces.packed[(10 * i + 3)...(10 * i + 5)])
+        #expect(normal == [i < 3 ? 1 : -1, 0, 0])
+    }
+    let supplied = try await geometry(triangles(Array(positions.prefix(9)) + [0,1,0, 0,0,1, 1,0,0], normals: true))
+    #expect(Array(supplied.packed[3...5]) == [0, 1, 0])
+    let degenerate = try await geometry(triangles(Array(repeating: 0, count: 9)))
+    #expect(degenerate.packed.allSatisfy { $0.isFinite })
+    await #expect(throws: GLTFError.self) { try await loader.load(triangles(Array(positions.prefix(12)))) }
 }
