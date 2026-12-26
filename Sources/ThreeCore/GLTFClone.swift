@@ -17,6 +17,7 @@ extension GLTF {
         func copyState(_ source: Object3D, to target: Object3D) {
             target.name = source.name
             target.visible = source.visible
+            target.layers = source.layers
             target.renderOrder = source.renderOrder
             target.position = source.position
             target.scale = source.scale

@@ -172,9 +172,12 @@ public struct SceneSnapshot: Sendable {
         var lights = Lighting()
         func visit(_ node: Object3D) throws {
             guard node.visible else { return }
-            if let light = node as? Light { try lights.add(light) }
-            if let mesh = node as? Mesh {
-                items.append(DrawPacket(mesh: mesh, eye: camera.matrixWorld.w.xyz, view: view, projection: projection))
+            // A parent outside the camera layers may have a visible child.
+            if camera.layers.test(node.layers) {
+                if let light = node as? Light { try lights.add(light) }
+                if let mesh = node as? Mesh {
+                    items.append(DrawPacket(mesh: mesh, eye: camera.matrixWorld.w.xyz, view: view, projection: projection))
+                }
             }
             for child in node.children { try visit(child) }
         }

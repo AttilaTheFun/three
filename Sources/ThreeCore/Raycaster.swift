@@ -27,6 +27,7 @@ public struct Intersection {
 @MainActor
 public final class Raycaster {
     public var ray: Ray
+    public var layers = Layers()
     public var near, far: Float
 
     public init(origin: Vector3 = .zero, direction: Vector3 = [0, 0, -1],
@@ -54,11 +55,12 @@ public final class Raycaster {
         object.updateMatrixWorld()
         var hits: [Intersection] = []
         func visit(_ node: Object3D) {
-            if let batch = node as? InstancedMesh {
+            let included = layers.test(node.layers)
+            if included, let batch = node as? InstancedMesh {
                 for index in 0..<batch.count {
                     intersect(batch, world: batch.matrixWorld * batch.getMatrixAt(index), instance: index, hits: &hits)
                 }
-            } else if let mesh = node as? Mesh {
+            } else if included, let mesh = node as? Mesh {
                 intersect(mesh, world: mesh.matrixWorld, instance: nil, hits: &hits)
             }
             if recursive { for child in node.children { visit(child) } }
