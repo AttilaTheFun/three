@@ -51,7 +51,8 @@ extension GLTF {
                 return node
             }
             return Skin(mesh: mesh, bind: skin.bind, joints: joints,
-                        inverseBind: skin.inverseBind, weights: skin.weights)
+                        inverseBind: skin.inverseBind, weights: skin.weights,
+                        generateFaceNormals: skin.generateFaceNormals)
         }
         let result = GLTF(scene: copy, nodes: groups, animations: animations, skins: bindings)
         try result.updateSkins()
