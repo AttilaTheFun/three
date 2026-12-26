@@ -25,10 +25,9 @@ final class FoxDemo {
     private var drag = SIMD2<Float>.zero
     private var pinch: Float = 1
     var paused = false
-    var speed = 1.0
     var clips: [String] { actors[0].mixer.model.animations.map(\.name) }
 
-    init(page: URL?) async throws {
+    init(page: URL?, shadows: Bool = true) async throws {
         let data = try await GalleryAssets.load("Fox.glb", page: page)
         let fox = try await GLTFLoader().load(data)
         guard fox.animations.map(\.name) == ["Survey", "Walk", "Run"] else {
@@ -61,7 +60,7 @@ final class FoxDemo {
         scene.add(floor)
         let key = DirectionalLight(color: [1, 0.94, 0.85], intensity: 2.6)
         key.position = [-4, 8, 3]
-        key.castShadow = true
+        key.castShadow = shadows
         key.shadow.mapSize = 1024
         key.shadow.camera.near = 2
         key.shadow.camera.far = 17
@@ -136,7 +135,7 @@ final class FoxDemo {
     func update(time: Double, target: RenderTarget) throws {
         frame(width: target.width, height: target.height)
         target.pass.colorAttachments[0].clearColor = MTLClearColorMake(0.72, 0.80, 0.86, 1)
-        if !paused { playback += max(0, time - (lastTime ?? 0)) * speed }
+        if !paused { playback += max(0, time - (lastTime ?? 0)) }
         lastTime = time
         if sampled != playback {
             for (index, actor) in actors.enumerated() where shared == nil || index == shared {

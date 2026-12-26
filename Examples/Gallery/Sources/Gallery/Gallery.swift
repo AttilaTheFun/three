@@ -27,6 +27,7 @@ final class GalleryScene {
     private(set) var terrain: TerrainDemo?
     private var lighting: LightingDemo?
     private(set) var fox: FoxDemo?
+    private var benchmarkFrame = 0
     private(set) var model: ModelDemo?
     private var loading = false
     private var proofStarted = false
@@ -62,7 +63,9 @@ final class GalleryScene {
         loading = true
         Task {
             do {
-                if demo == "fox" { fox = try await FoxDemo(page: page) }
+                if demo == "fox" {
+                    fox = try await FoxDemo(page: page, shadows: environment["ISO_THREE_SHADOWS"] != "0")
+                }
                 else { model = try await ModelDemo(page: page, tokyo: demo == "tokyo") }
             }
             catch { loadError = error }
@@ -194,8 +197,13 @@ final class GalleryScene {
             try probe.render(into: target)
         }
         else if let fox, let renderer {
-            try fox.update(time: time, target: target)
-            try renderer.render(fox.scene, camera: fox.camera, into: target)
+            // For timing comparisons, sample the same poses on both engines
+            // regardless of load time, display refresh rate or skipped frames.
+            let fixed = environment["ISO_THREE_BENCHMARK"] == "1"
+            try fox.update(time: fixed ? Double(benchmarkFrame) / 60 : time, target: target)
+            if try renderer.render(fox.scene, camera: fox.camera, into: target), fixed {
+                benchmarkFrame += 1
+            }
         }
         else if let model, let renderer {
             guard try model.draw(time: time, target: target, renderer: renderer, interactive: interactive) else { return }

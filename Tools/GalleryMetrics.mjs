@@ -1,6 +1,7 @@
 // Installed before either app initializes WebGPU. Keep this function
 // self-contained so Playwright and the offline phone runner use identical probes.
-export function installMetrics({terrain, count, samples, warm, profile}) {
+export function installMetrics({demo, shadows, count, samples, warm, profile}) {
+    const terrain = demo === 'terrain', fox = demo === 'fox';
     const fail = message => { window.benchError ??= String(message); };
     if (!window.GPUQueue) return fail('WebGPU unavailable');
     addEventListener('error', e => fail(e.message));
@@ -128,17 +129,32 @@ export function installMetrics({terrain, count, samples, warm, profile}) {
         steps++;
         return dispatch.apply(this, args);
     };
-    render.draw = function(...args) {
+    let poses = 0;
+    function observe(args, isIndexed) {
         calls++;
+        // The original glTF uses 576 unindexed triangles. Three materializes
+        // a sequential index buffer. Require every pose and, when enabled,
+        // every shadow caster before accepting a submission.
+        if (fox) {
+            if (args[0] === 1728) poses += args[1] ?? 1;
+            if (poses === count * (shadows ? 2 : 1)) {
+                batch = null;
+                pending = true;
+            }
+        } else if (isIndexed) {
+            const quads = args[0] / 6 * (args[1] ?? 1);
+            if (terrain ? args[0] === 3 * count : quads === count || quads === Math.ceil(count / 1024) * 1024) {
+                pending = true;
+                batch = terrain ? null : args[0] / 6;
+            }
+        }
+    }
+    render.draw = function(...args) {
+        observe(args, false);
         return direct.apply(this, args);
     };
     render.drawIndexed = function(...args) {
-        calls++;
-        const quads = args[0] / 6 * (args[1] ?? 1);
-        if (terrain ? args[0] === 3 * count : quads === count || quads === Math.ceil(count / 1024) * 1024) {
-            pending = true;
-            batch = terrain ? null : args[0] / 6;
-        }
+        observe(args, true);
         return indexed.apply(this, args);
     };
     const submit = GPUQueue.prototype.submit;
@@ -155,7 +171,7 @@ export function installMetrics({terrain, count, samples, warm, profile}) {
                     queries = device.createQuerySet({type: 'timestamp', count: queryCapacity});
                 }
             } else {
-                if (steps !== (terrain ? 0 : 1)) fail('Compute dispatches per frame: ' + steps);
+                if (steps !== (demo === 'attractors' ? 1 : 0)) fail('Compute dispatches per frame: ' + steps);
                 draws.push(calls);
                 if (callbackStart !== undefined) cpu.push(now - callbackStart);
             }
@@ -170,15 +186,15 @@ export function installMetrics({terrain, count, samples, warm, profile}) {
                 }).catch(fail);
             }
         }
-        calls = steps = 0;
+        calls = steps = poses = 0;
         return result;
     };
 }
 
 // Keep raw arrays in the JSON so runs can be pooled without averaging percentiles.
-export function summarize(stats, {engine, terrain, count, warm, samples, profile, commit}) {
+export function summarize(stats, {engine, demo, shadows, count, warm, samples, profile, commit}) {
     const {times, width, height, batch, draws, cpu, gpu, ...rest} = stats;
-    const expectedBatch = terrain ? null : engine === 'Swift' ? Math.min(count, 1024) : 1;
+    const expectedBatch = demo !== 'attractors' ? null : engine === 'Swift' ? Math.min(count, 1024) : 1;
     if (width !== 800 || height !== 600 || batch !== expectedBatch || times.length !== samples + 1)
         throw Error('Unexpected measurement: ' + JSON.stringify({width, height, batch, count, samples}));
     const intervals = times.slice(1).map((t, i) => t - times[i]);
@@ -187,7 +203,7 @@ export function summarize(stats, {engine, terrain, count, warm, samples, profile
         const percentile = p => sorted[Math.ceil(p * values.length) - 1];
         return {medianMs: percentile(.5), p95Ms: percentile(.95)};
     };
-    return {engine, demo: terrain ? 'terrain' : 'attractors', count, batch, warm, samples, profile, commit,
+    return {engine, demo, shadows, count, batch, warm, samples, profile, commit,
         width, height, ...rest, fps: 1000 * samples / (times.at(-1) - times[0]), ...describe(intervals),
         over25ms: intervals.filter(t => t > 25).length, drawCalls: [...new Set(draws)],
         cpuCallback: cpu && describe(cpu), gpuPasses: gpu && describe(gpu.total),

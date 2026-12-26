@@ -18,11 +18,12 @@ cp Tools/Gallery*.mjs "$bench/"
 url=http://127.0.0.1:8080/
 node "$bench/GalleryBench.mjs" "$url" 8192 60 15
 node "$bench/GalleryBench.mjs" "$url" terrain 60 15
+node "$bench/GalleryBench.mjs" "$url" fox 60 15
 ```
 
 Each run loads the example and modules at the commit in [upstream.json](../../Compatibility/upstream.json) from GitHub. Only local gallery files and the pinned reference run in Chromium. Both use WebGPU, 800 × 600 at DPR 1, no MSAA, a fixed camera and no UI. The terrain comparison uses the WebGPU renderer with the original plane and noise, a fixed noise slice and no canvas enlargement. It measures drawing the stationary view, excluding per-input picking. The particle comparison runs the original TSL kernels with the same seeds and count as Swift.
 
-Arguments after the URL select particle count or terrain, measured intervals and warmup submissions. The script records the submission after both the indexed draw and canvas texture acquisition. This includes the separate display pass in three.js. It checks the number of compute dispatches between measured draws and waits for the last submission to complete. It excludes loading, shader compilation during startup and warmup. The first and last timestamps define throughput, and percentiles use nearest rank. These are **submission intervals** including browser pacing and backpressure. They do not measure GPU execution time or guarantee presentation. Refresh rate can cap throughput.
+Arguments after the URL select particle count, terrain or fox, measured intervals and warmup submissions. The script records the submission after both the indexed draw and canvas texture acquisition. This includes the separate display pass in three.js. It checks the number of compute dispatches between measured draws and waits for the last submission to complete. It excludes loading, shader compilation during startup and warmup. The first and last timestamps define throughput, and percentiles use nearest rank. These are **submission intervals** including browser pacing and backpressure. They do not measure GPU execution time or guarantee presentation. Refresh rate can cap throughput.
 
 - Set `JS_FIRST=1` to reverse run order. Repeat on an idle machine and record browser, adapter, build mode and viewport.
 - Set `ENGINE=Swift`, `ENGINE=Swift-unpacked` (particles only) or `ENGINE=three.js` for an individual run. `CAPTURE=/tmp/check` saves an image per engine after the same number of steps.

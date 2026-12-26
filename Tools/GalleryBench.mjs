@@ -4,10 +4,12 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
 const [url, size = '8192', frames = '60', warmup = '15'] = process.argv.slice(2);
-const terrain = size === 'terrain';
-const count = terrain ? 130050 : Number(size), samples = Number(frames), warm = Number(warmup);
+const terrain = size === 'terrain', fox = size === 'fox';
+const demo = terrain || fox ? size : 'attractors';
+const shadows = fox && process.env.SHADOWS !== '0';
+const count = terrain ? 130050 : fox ? 3 : Number(size), samples = Number(frames), warm = Number(warmup);
 if (!url || ![count, samples, warm].every(n => Number.isSafeInteger(n) && n > 0) || count > 262144)
-    throw Error('Usage: node Tools/GalleryBench.mjs URL [terrain or particles 1..262144] [samples] [warmup]');
+    throw Error('Usage: node Tools/GalleryBench.mjs URL [terrain, fox or particles 1..262144] [samples] [warmup]');
 const { commit } = JSON.parse(readFileSync('Compatibility/upstream.json'));
 function upstream(path) {
     return execFileSync('curl', ['-fsSL', '--retry', '2',
@@ -17,7 +19,7 @@ function upstream(path) {
 
 // Keep the actual TSL init, compute and draw. Remove debug helpers, inspector
 // and camera input from the timed reference. Use the same fixed camera and seeds.
-const source = upstream(terrain ? 'examples/webgl_geometry_terrain_raycast.html'
+const source = fox ? null : upstream(terrain ? 'examples/webgl_geometry_terrain_raycast.html'
                                 : 'examples/webgpu_tsl_compute_attractors_particles.html');
 function section(start, end) {
     const a = source.indexOf(start), b = source.indexOf(end, a);
@@ -72,6 +74,10 @@ scene.add(marker);
 renderer.setAnimationLoop(() => renderer.render(scene,camera));`;
 }
 
+function foxScene() {
+    return 'const shadows = ' + shadows + ';\n' + readFileSync(new URL('./GalleryFox.mjs', import.meta.url), 'utf8');
+}
+
 const html = `<style>body{margin:0}</style><script type="importmap">
 {"imports":{"three":"./three.webgpu.js","three/webgpu":"./three.webgpu.js","three/tsl":"./three.tsl.js"}}</script>
 <script type="module">
@@ -83,16 +89,21 @@ renderer.setClearColor('#000000');
 document.body.appendChild(renderer.domElement);
 await renderer.init();
 if (!renderer.backend.isWebGPUBackend) throw Error('Expected WebGPU');
-${terrain ? terrainScene() : particleScene()}
+${terrain ? terrainScene() : fox ? foxScene() : particleScene()}
 </script>`;
 const modules = new Map();
+if (fox) {
+    modules.set('Fox.glb', readFileSync('Examples/Gallery/Sources/Gallery/Assets/Fox.glb'));
+    for (const file of ['loaders/GLTFLoader.js', 'utils/SkeletonUtils.js', 'utils/BufferGeometryUtils.js'])
+        modules.set(file, upstream('examples/jsm/' + file));
+}
 if (terrain) modules.set('ImprovedNoise.js', upstream('examples/jsm/math/ImprovedNoise.js'));
 for (const name of ['three.core.js','three.nodes.js','three.webgpu.js','three.tsl.js'])
     modules.set(name, upstream('build/' + name));
 
 const profile = process.env.PROFILE === '1';
-const config = {terrain, count, warm, samples, commit, profile};
-const engines = terrain ? ['Swift','three.js'] : ['Swift','Swift-unpacked','three.js'];
+const config = {demo, shadows, count, warm, samples, commit, profile};
+const engines = terrain || fox ? ['Swift','three.js'] : ['Swift','Swift-unpacked','three.js'];
 if (process.env.JS_FIRST) engines.reverse();
 const only = process.env.ENGINE;
 if (only && !engines.includes(only)) throw Error('Expected ENGINE from ' + engines.join(', '));
@@ -130,11 +141,14 @@ async function runDesktop() {
                     const name = new URL(route.request().url()).pathname.slice(1);
                     if (!name) return route.fulfill({contentType: 'text/html', body: html});
                     if (!modules.has(name)) return route.abort();
-                    return route.fulfill({contentType: 'text/javascript', body: modules.get(name)});
+                    const contentType = name.endsWith('.glb') ? 'model/gltf-binary' : 'text/javascript';
+                    return route.fulfill({contentType, body: modules.get(name)});
                 });
                 await page.goto('http://localhost:18765/');
             } else {
-                target.searchParams.set('ISO_THREE_DEMO', terrain ? 'terrain' : 'attractors');
+                target.searchParams.set('ISO_THREE_DEMO', demo);
+                target.searchParams.set('ISO_THREE_BENCHMARK', '1');
+                target.searchParams.set('ISO_THREE_SHADOWS', shadows ? '1' : '0');
                 target.searchParams.set('ISO_THREE_POSTER', '1');
                 target.searchParams.set('ISO_THREE_COUNT', size);
                 target.searchParams.set('ISO_THREE_BATCH', engine === 'Swift' ? '1024' : '1');
