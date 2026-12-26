@@ -289,7 +289,7 @@ private struct ExampleSurface: View {
         ZStack {
             if let failure { Text(failure) }
             else if let scene, scene.demo == id, phase == .active {
-                MetalView(maximumDisplayScale: 2) { frame in
+                let surface = MetalView(maximumDisplayScale: 2) { frame in
                     do {
                         try scene.draw(frame)
                         if !drewFrame { drewFrame = true }
@@ -297,6 +297,11 @@ private struct ExampleSurface: View {
                 }.task {
                     try? await Task.sleep(nanoseconds: 5_000_000_000)
                     if !Task.isCancelled && !drewFrame { waiting = true }
+                }
+                if id == "attractors" || id == "terrain" {
+                    InteractiveDemo(scene: scene, surface: surface)
+                } else {
+                    surface
                 }
                 if waiting && !drewFrame { Text("Waiting for WebGPU. You can still view the Swift source.") }
             } else { ProgressView() }

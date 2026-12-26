@@ -260,72 +260,7 @@ struct GalleryView: View {
         loaded = false
         paused = false
         failure = nil
-        spin = 2.75
         load(next)
-    }
-
-    private func orbitSurface(size: CGSize) -> some View {
-        let orbit = DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                let d = value.translation
-                scene.model?.orbit(x: Float(d.width), y: Float(d.height), ended: false)
-                scene.attractors?.orbit([Float(d.width), Float(d.height)], ended: false)
-                scene.terrain?.orbit([Float(d.width), Float(d.height)], ended: false)
-            }
-            .onEnded { value in
-                let d = value.translation
-                scene.model?.orbit(x: Float(d.width), y: Float(d.height), ended: true)
-                scene.attractors?.orbit([Float(d.width), Float(d.height)], ended: true)
-                scene.terrain?.orbit([Float(d.width), Float(d.height)], ended: true)
-                // The DOM host supplies translation only. A zero size selects
-                // the center ray, as does releasing an orbit on Apple.
-                if abs(d.width) < 3, abs(d.height) < 3, size.width > 0, size.height > 0 {
-                    let x = Float(value.location.x / size.width)
-                    let y = Float(value.location.y / size.height)
-                    scene.terrain?.pick([2 * x - 1, 1 - 2 * y])
-                } else {
-                    scene.terrain?.pick(.zero)
-                }
-            }
-        let zoom = MagnificationGesture()
-            .onChanged {
-                scene.model?.magnify(Float($0), ended: false)
-                scene.attractors?.magnify(Float($0), ended: false)
-                scene.terrain?.magnify(Float($0), ended: false)
-            }
-            .onEnded {
-                scene.model?.magnify(Float($0), ended: true)
-                scene.attractors?.magnify(Float($0), ended: true)
-                scene.terrain?.magnify(Float($0), ended: true)
-            }
-        // Keep both gestures on one DOM element so pointer capture retains the drag.
-        return surface.contentShape(Rectangle()).gesture(orbit.simultaneously(with: zoom))
-    }
-
-    @State private var spin: Float = 2.75
-
-    private func changeSpin(_ delta: Float) {
-        spin = min(10, max(0, spin + delta))
-        scene.attractors?.spin = spin
-    }
-
-    private func control(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            ZStack {
-                if symbol == "pause.fill" {
-                    HStack(spacing: 4) {
-                        RoundedRectangle(cornerRadius: 1).frame(width: 4, height: 15)
-                        RoundedRectangle(cornerRadius: 1).frame(width: 4, height: 15)
-                    }
-                } else {
-                    Image(systemName: symbol).font(.system(size: 17, weight: .semibold))
-                }
-            }
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(label))
     }
 
     private var controls: some View {
@@ -341,10 +276,10 @@ struct GalleryView: View {
             }
             .padding(.leading, 12)
             .padding(.trailing, 8)
-            control("minus", "Zoom out") { scene.model?.magnify(0.8, ended: true) }
-            control("plus", "Zoom in") { scene.model?.magnify(1.25, ended: true) }
-            control("arrow.counterclockwise", "Reset view") { scene.model?.reset() }
-            control(paused ? "play.fill" : "pause.fill", paused ? "Play animation" : "Pause animation") {
+            galleryControl("minus", "Zoom out") { scene.model?.magnify(0.8, ended: true) }
+            galleryControl("plus", "Zoom in") { scene.model?.magnify(1.25, ended: true) }
+            galleryControl("arrow.counterclockwise", "Reset view") { scene.model?.reset() }
+            galleryControl(paused ? "play.fill" : "pause.fill", paused ? "Play animation" : "Pause animation") {
                 paused.toggle()
                 scene.model?.paused = paused
             }
@@ -366,33 +301,10 @@ struct GalleryView: View {
                     Color(red: 0.88, green: 0.91, blue: 0.92).ignoresSafeArea()
                     ProgressView("Loading scene…")
                 }
-            } else if scene.demo == "attractors" {
-                orbitSurface(size: .zero)
-                if scene.showsControls {
-                    HStack(spacing: 4) {
-                        control("arrow.counterclockwise", "Reset particles") { scene.attractors?.needsReset = true }
-                        control("minus", "Decrease spin") { changeSpin(-0.25) }
-                        Text("Spin " + String(spin)).font(.system(size: 14, weight: .semibold))
-                        control("plus", "Increase spin") { changeSpin(0.25) }
-                        control(paused ? "play.fill" : "pause.fill", paused ? "Play" : "Pause") {
-                            paused.toggle()
-                            scene.attractors?.paused = paused
-                        }
-                    }
-                    .foregroundColor(.white)
-                    .padding(6)
-                    .background(RoundedRectangle(cornerRadius: 20).fill(Color(red: 0.10, green: 0.10, blue: 0.14).opacity(0.94)))
-                    .padding(.bottom, 16)
-                }
-            } else if scene.demo == "terrain" {
-                #if os(WASI)
-                orbitSurface(size: .zero)
-                #else
-                GeometryReader { proxy in orbitSurface(size: proxy.size) }
-                    .ignoresSafeArea()
-                #endif
+            } else if scene.demo == "attractors" || scene.demo == "terrain" {
+                InteractiveDemo(scene: scene, surface: surface)
             } else if scene.interactive {
-                orbitSurface(size: .zero)
+                surface.cameraControls(for: scene)
                 if scene.showsControls { controls }
             } else {
                 surface

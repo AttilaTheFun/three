@@ -25,3 +25,16 @@ import Testing
     let up = demo.marker.quaternion.matrix.y
     check([up.x, up.y, up.z], [0.231556, 0.681044, -0.694666], tolerance: 0.0001)
 }
+
+@Test @MainActor func resetTerrainCamera() throws {
+    let demo = try TerrainDemo()
+    let eye = demo.camera.position
+    let position = demo.marker.position
+    demo.orbit([90, -30], ended: true)
+    demo.magnify(1.25, ended: true)
+    #expect(demo.camera.position != eye)
+    demo.reset()
+    #expect(demo.camera.position == eye)
+    #expect(demo.marker.visible)
+    #expect(demo.marker.position == position)
+}

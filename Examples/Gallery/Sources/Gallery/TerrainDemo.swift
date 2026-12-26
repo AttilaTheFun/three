@@ -28,6 +28,16 @@ final class TerrainDemo {
         pick(.zero)
     }
 
+    func reset() {
+        azimuth = 0
+        elevation = .pi / 4
+        radius = 2000 * Float(2).squareRoot()
+        drag = .zero
+        pinch = 1
+        placeCamera()
+        pick(.zero)
+    }
+
     private func placeCamera() {
         let horizontal = radius * cos(elevation)
         camera.position = focus + Vector3(horizontal * cos(azimuth), radius * sin(elevation),
@@ -48,6 +58,7 @@ final class TerrainDemo {
         radius = min(10000, max(1000, radius * pinch / factor))
         pinch = ended ? 1 : factor
         placeCamera()
+        if ended { pick(.zero) }
     }
 
     // Only cast on input. The full grid is a single indexed mesh.
