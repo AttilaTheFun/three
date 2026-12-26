@@ -50,6 +50,8 @@
         A00000000000000000000044 = {isa = PBXBuildFile; fileRef = A00000000000000000000009; };
         A00000000000000000000016 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Gallery/LightingDemo.swift; sourceTree = "<group>"; };
         A00000000000000000000046 = {isa = PBXBuildFile; fileRef = A00000000000000000000016; };
+        A00000000000000000000017 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Gallery/InstancesDemo.swift; sourceTree = "<group>"; };
+        A00000000000000000000047 = {isa = PBXBuildFile; fileRef = A00000000000000000000017; };
         A00000000000000000000015 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Gallery/AppleCapture.swift; sourceTree = "<group>"; };
         A00000000000000000000045 = {isa = PBXBuildFile; fileRef = A00000000000000000000015; };
         A00000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Gallery/Gallery.swift; sourceTree = "<group>"; };

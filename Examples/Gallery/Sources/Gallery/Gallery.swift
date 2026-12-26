@@ -9,6 +9,7 @@ import ThreeIsomer
 final class GalleryScene {
     private var probe: RenderProbe?
     private var renderer: Renderer?
+    private var instances: InstancesDemo?
     private var lighting: LightingDemo?
     private var cube: CubeDemo?
     private var device: (any MTLDevice)?
@@ -21,6 +22,9 @@ final class GalleryScene {
         if device !== frame.device {
             if diagnostic {
                 probe = try RenderProbe(device: frame.device, format: frame.texture.pixelFormat)
+            } else if environment["ISO_THREE_DEMO"] == "instances" {
+                renderer = try Renderer(device: frame.device)
+                instances = try InstancesDemo(count: environment["ISO_THREE_COUNT"] == "1000" ? 1000 : 10000)
             } else if environment["ISO_THREE_DEMO"] == "lighting" {
                 renderer = try Renderer(device: frame.device)
                 lighting = try LightingDemo()
@@ -39,13 +43,16 @@ final class GalleryScene {
             }
             device = frame.device
         }
+        let time = environment["ISO_THREE_TIME"].flatMap(Double.init)
+            ?? (ProcessInfo.processInfo.systemUptime - start)
         if let probe { try probe.render(into: target) }
+        else if let instances, let renderer {
+            try instances.draw(time: time, target: target, renderer: renderer)
+        }
         else if let lighting, let renderer {
             try renderer.render(lighting.scene, camera: lighting.camera, into: target)
         }
         else if let cube, let renderer {
-            let time = environment["ISO_THREE_TIME"].flatMap(Double.init)
-                ?? (ProcessInfo.processInfo.systemUptime - start)
             try cube.draw(time: time, target: target, renderer: renderer)
         }
     }
