@@ -100,3 +100,21 @@ import Three
         #expect(pixel == [255, 255, 0, 255])
     }
 }
+
+@Test @MainActor func bloomResolutionBudget() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let queue = try #require(device.makeCommandQueue())
+    let bloom = try UnrealBloomPass(queue: queue)
+    let original = try bloom.resolution(width: 1081, height: 1700)
+    #expect(original.width == 1081 && original.height == 1700)
+    bloom.maximumPixelCount = 480_000
+    for (w, h) in [(1081, 1700), (1700, 1081), (800, 600), (320, 180), (1, 1_000_000)] {
+        let size = try bloom.resolution(width: w, height: h)
+        #expect(size.width > 0 && size.height > 0)
+        #expect(size.width <= w && size.height <= h && size.width * size.height <= 480_000)
+        if w * h <= 480_000 { #expect(size.width == w && size.height == h) }
+        if w > 1 { #expect(abs(size.height * w - size.width * h) <= max(w, h)) }
+    }
+    bloom.maximumPixelCount = 0
+    #expect(throws: RenderError.self) { _ = try bloom.resolution(width: 1, height: 1) }
+}

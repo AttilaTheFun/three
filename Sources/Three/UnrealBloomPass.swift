@@ -5,6 +5,22 @@ import Metal
 /// Use one pass per command queue. The pass reuses its intermediate textures.
 @MainActor
 public final class UnrealBloomPass {
+    /// Optional budget for the linear input and blur pyramid. Use
+    /// resolution(width:height:) to allocate scene textures within the same
+    /// budget. The final composite still fills the destination. A nil limit
+    /// preserves the original input resolution.
+    public var maximumPixelCount: Int?
+
+    public func resolution(width: Int, height: Int) throws -> (width: Int, height: Int) {
+        guard width > 0, height > 0 else { throw RenderError.invalidTarget("Empty bloom extent") }
+        guard let limit = maximumPixelCount else { return (width, height) }
+        guard limit > 0 else { throw RenderError.invalidTarget("Expected a positive bloom pixel limit") }
+        guard width > limit / height else { return (width, height) }
+        let scale = (Double(limit) / (Double(width) * Double(height))).squareRoot()
+        let w = min(limit, max(1, Int(Double(width) * scale)))
+        return (w, min(limit / w, max(1, Int(Double(height) * scale))))
+    }
+
     public var threshold: Float
     public var strength: Float
     public var radius: Float
@@ -102,7 +118,7 @@ public final class UnrealBloomPass {
         }
         for texture in [input, base].compactMap({ $0 }) {
             guard texture.device === queue.device, texture !== output, texture.textureType == .type2D,
-                  texture.width == target.width, texture.height == target.height else {
+                  texture.width == input.width, texture.height == input.height else {
                 throw RenderError.invalidTarget("Bloom inputs must be separate, matching 2D textures")
             }
         }
@@ -112,7 +128,8 @@ public final class UnrealBloomPass {
             outputs[key] = try Self.pipeline(device: queue.device, library: library, fragment: "bloomOutput", key: key)
         }
         guard let final = outputs[key] else { throw RenderError.commandFailed("Bloom output pipeline") }
-        let highlights = try levels(width: target.width, height: target.height)
+        let size = try resolution(width: input.width, height: input.height)
+        let highlights = try levels(width: size.width, height: size.height)
 
         func draw(_ pipeline: any MTLRenderPipelineState, _ images: [any MTLTexture],
                   _ params: [SIMD4<Float>], to texture: (any MTLTexture)? = nil) throws {
