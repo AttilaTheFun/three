@@ -37,4 +37,14 @@ import Three
     let medium = try await sample(1)
     let bright = try await sample(2)
     #expect(black == 0 && black < medium && medium < bright)
+
+    renderer.toneMapping = .neutral
+    let low = try await sample(0.1)
+    let gray = try await sample(1)
+    let highlight = try await sample(4)
+    // For gray input, r188 PBR Neutral maps linear 0.04 to 0.01,
+    // 0.4 to 0.36, and 1.6 to ~0.9446 before the sRGB transfer.
+    #expect(abs(Int(low) - 25) <= 1)
+    #expect(abs(Int(gray) - 162) <= 1)
+    #expect(abs(Int(highlight) - 249) <= 1)
 }

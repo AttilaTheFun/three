@@ -215,8 +215,9 @@ public final class Renderer {
             let cutoff: Float
             if case .mask(let threshold) = item.alphaMode { cutoff = threshold }
             else { cutoff = -1 }
-            let options = SIMD4<Float>(item.texture?.flipY == true ? 1 : 0, cutoff,
-                                       manualTransfer ? 1 : 0, blend ? 1 : 0)
+            let options = SIMD4<Float>(item.texture?.flipY == true ? 1 : 0, cutoff, 0, 0)
+            let output = SIMD4<Float>(toneMapping.shaderMode, max(0, toneMappingExposure),
+                                      manualTransfer ? 1 : 0, blend ? 1 : 0)
             let clip = item.clip
             let inverse = item.inverseWorld ?? Matrix4()
             let sign: Float = item.side == .back ? -1 : 1
@@ -228,7 +229,7 @@ public final class Renderer {
                 SIMD4(lighting.second.direction, 0), SIMD4(lighting.second.irradiance, 0),
                 SIMD4(lighting.third.direction, 0), SIMD4(lighting.third.irradiance, 0),
                 item.model.x, item.model.y, item.model.z, item.model.w,
-                SIMD4(item.eye, toneMapping == .acesFilmic ? max(0, toneMappingExposure) : -1),
+                SIMD4(item.eye, 0), output,
                 item.surface, SIMD4(item.emission, item.occlusion == nil ? 0 : 1),
             ]
             if let shadow {

@@ -156,6 +156,6 @@ public final class SkyMaterial: Material {
     }
 }
 
-/// How the renderer maps scene colors into the display range. Choose .acesFilmic to compress
-/// bright highlights or .none to skip tone mapping.
-public enum ToneMapping: Sendable { case none, acesFilmic }
+/// How the renderer maps scene colors into the display range. Choose .acesFilmic for
+/// a filmic curve, .neutral for the Khronos PBR Neutral curve, or .none to skip tone mapping.
+public enum ToneMapping: Sendable { case none, acesFilmic, neutral }
