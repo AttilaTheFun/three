@@ -7,7 +7,7 @@
   <title>Three · TITLE</title>
   <base href="ROOT">
   <link rel="icon" href="icon.png">
-  <link rel="preload" as="fetch" href="app/app.wasm" crossorigin>
+  PRELOADS
   PREFETCH
   <style>
     :root { color-scheme: light dark }
@@ -19,15 +19,18 @@
   <canvas id="canvas"></canvas>
   <script type="module">
     try {
-      const { boot } = await import("./app/runtime/boot.js");
-      await boot({canvas: document.getElementById("canvas"), wasmURL: "./app/app.wasm",
+      const { boot } = await import("./app/runtime/boot.jsSTAMP");
+      await boot({canvas: document.getElementById("canvas"), wasmURL: "./app/app.wasmSTAMP",
                   rendererName: "dom", bundleIdentifier: "com.LoganShire.Three.Site",
                   bundleName: "Three", bundleVersion: "VERSION", fonts: null});
       window.addEventListener("hashchange", () => {
         window.dispatchEvent(new CustomEvent("iso:openurl", { detail: location.href }));
       });
     } catch (error) {
-      document.body.textContent = "Couldn’t start Three. " + error.message;
+      const message = document.createElement("p");
+      message.setAttribute("role", "alert");
+      message.textContent = "Couldn’t start Three. " + (error?.message ?? String(error));
+      document.body.prepend(message);
     }
   </script>
 </body>

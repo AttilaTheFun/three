@@ -16,9 +16,21 @@ let poster = URL(fileURLWithPath: CommandLine.arguments[3])
 let site = URL(fileURLWithPath: CommandLine.arguments[4])
 let files = FileManager.default
 try files.createDirectory(at: site, withIntermediateDirectories: true)
+// The app and its enclosing pages must fetch the same build of the runtime.
+let gallery = try String(contentsOf: app.appendingPathComponent("index.html"), encoding: .utf8)
+let preloads = gallery.split(separator: "\n").filter {
+    $0.contains("<link rel=\"preload\"") || $0.contains("<link rel=\"modulepreload\"")
+}.joined(separator: "\n").replacingOccurrences(of: "href=\"./", with: "href=\"./app/")
+guard let stamp = preloads.firstMatch(of: #/app\.wasm(\?v=[0-9]+)"/#)?.1,
+      preloads.contains("runtime/boot.js\(stamp)\"") else {
+    fatalError("Missing Isomer's versioned Wasm and runtime preload links")
+}
 let page = try String(contentsOfFile: "Site/index.html", encoding: .utf8)
-for (path, title) in [("", "3D graphics for Swift"), ("quick-start", "Quick Start"),
-                      ("documentation", "Documentation"), ("examples", "Examples")] {
+    .replacingOccurrences(of: "STAMP", with: String(stamp))
+    .replacingOccurrences(of: "PRELOADS", with: preloads)
+let pages = [("", "3D graphics for Swift"), ("quick-start", "Quick Start"),
+             ("documentation", "Documentation"), ("examples", "Examples")]
+for (path, title) in pages {
     let directory = path.isEmpty ? site : site.appendingPathComponent(path)
     try files.createDirectory(at: directory, withIntermediateDirectories: true)
     let prefetch = path.isEmpty ? """
@@ -62,5 +74,23 @@ for name in ["app/index.html", "app/app.wasm", "app/assets/Tokyo.glb", "app/asse
     guard files.isReadableFile(atPath: site.appendingPathComponent(name).path) else {
         print("Missing site file " + name)
         exit(1)
+    }
+}
+
+// Render the actual SwiftUI views at each address after its assets are in place.
+let render = Process()
+render.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+render.arguments = ["bazel", "run", "-c", "opt", "//Site:prerender", "--", site.path] +
+    pages.map { $0.0.isEmpty ? "index.html" : $0.0 + "/index.html" }
+try render.run()
+render.waitUntilExit()
+guard render.terminationStatus == 0 else { exit(1) }
+
+let home = try String(contentsOf: site.appendingPathComponent("index.html"), encoding: .utf8)
+for platform in ["ios.ipa", "macos.dmg"] {
+    let name = "Three-\(version)-\(platform)"
+    let link = "https://github.com/AttilaTheFun/three/releases/download/v\(version)/\(name)"
+    guard home.contains("href=\"\(link)\"") else {
+        fatalError("Missing download link for \(name)")
     }
 }

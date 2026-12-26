@@ -1,5 +1,5 @@
 {
-  "originHash" : "70a5d6b5819f9ce7e65b25d88066caf64d5baba44737b3d85a6b3da86be7e8e3",
+  "originHash" : "c404d512b951df73579877996e75e17303488ece51209a0b367f875ab74aacb2",
   "pins" : [
     {
       "identity" : "grpc-swift-2",
@@ -24,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/isomer.git",
       "state" : {
-        "revision" : "53fdb73e6803088bfd05a8cc87628e0952fad58a",
-        "version" : "0.80.1"
+        "revision" : "2adf78097dffa543f8f0ae06349ff8419969228f",
+        "version" : "0.81.1"
       }
     },
     {

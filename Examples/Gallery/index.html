@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Three · Gallery</title>
@@ -9,6 +10,8 @@
   #canvas { touch-action:none }
   #failure { color:white; font:16px system-ui; position:absolute; inset:10% }
 </style>
+</head>
+<body>
 <canvas id="canvas" aria-label="Three gallery"></canvas>
 <p id="failure" role="alert" hidden></p>
 <script type="module">
@@ -19,9 +22,10 @@
                 rendererName: "dom", dependencies: {}});
   } catch (error) {
     const failure = document.querySelector("#failure");
-    failure.textContent = error.message;
+    failure.textContent = error?.message ?? String(error);
     failure.hidden = false;
     console.error(error);
   }
 </script>
+</body>
 </html>

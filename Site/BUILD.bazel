@@ -1,0 +1,17 @@
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+
+# Run Isomer's own DOM renderer with its pinned build-host Node.
+sh_binary(
+    name = "prerender",
+    srcs = ["prerender.sh"],
+    args = [
+        "$(rootpath @isomer//tools/wasm/prerender:node)",
+        "$(rootpath @isomer//tools/wasm/prerender:prerender.mjs)",
+    ],
+    data = [
+        "@isomer//tools/wasm/prerender:node",
+        "@isomer//tools/wasm/prerender:prerender.mjs",
+        "@isomer//tools/wasm/prerender",
+    ],
+    tags = ["manual"],
+)

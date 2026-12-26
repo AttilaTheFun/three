@@ -70,6 +70,7 @@ private struct SitePage: View {
             HStack(spacing: 11) {
                 AsyncImage(url: site.url("icon.png")) { $0.resizable() } placeholder: { Color.clear }
                     .frame(width: 38, height: 38).cornerRadius(10)
+                    .accessibilityHidden(true)
                 Text("Three").font(.system(size: 25, weight: .bold)).tracking(-1).foregroundColor(ink)
             }
         }.buttonStyle(.plain)
@@ -106,7 +107,7 @@ private struct SitePage: View {
         return VStack(alignment: compact ? .center : .leading, spacing: 0) {
             (Text("Three.js" + middle + "for Swift") + Text(".").foregroundColor(accent))
                 .font(.system(size: size, weight: .bold)).tracking(-size * 0.055)
-                .accessibilityAddTraits(.isHeader)
+                .accessibilityHeading(.h1)
             Text("Build 3D scenes in Swift. Three uses Apple Metal on iPhone, iPad and Mac. In the browser, Isomer’s Metal API renders the same scenes with WebGPU.")
                 .font(.system(size: compact ? 17 : min(21, max(17, width * 0.045))))
                 .foregroundColor(ink.opacity(0.87)).lineSpacing(5)
@@ -160,6 +161,7 @@ private struct SitePage: View {
                             if site.page == .home {
                                 if compact {
                                     TokyoPreview(site: site, side: side, visible: visible, ink: ink, dark: dark)
+                                        .padding(.top, 15)
                                     introduction(width, compact: true).padding(.vertical, 26)
                                 } else {
                                     HStack(spacing: 0) {
@@ -182,14 +184,14 @@ private struct SitePage: View {
         }.foregroundColor(ink)
     }
 
-    private func heading(_ text: String, size: CGFloat = 23) -> some View {
+    private func heading(_ text: String, size: CGFloat = 23, level: AccessibilityHeadingLevel = .h2) -> some View {
         Text(text).font(.system(size: size, weight: .bold)).tracking(-size * 0.03)
-            .accessibilityAddTraits(.isHeader)
+            .accessibilityHeading(level)
     }
 
     private func guide(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 22) {
-            heading("Quick Start", size: 40)
+            heading("Quick Start", size: 40, level: .h1)
             Text("Add Three to your app in Xcode with File → Add Package Dependencies. Use the repository URL below and select the Three library.")
             Code(text: Text(verbatim: repository + ".git"))
             heading("Draw a textured cube")
@@ -239,14 +241,17 @@ struct TokyoPreview: View {
     let dark: Bool
 
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var model: ModelDemo?
     @State private var renderer: Renderer?
     @State private var color: (any MTLTexture)?
     @State private var drewFrame = false
-    @State private var paused = false
+    @State private var waitingForGPU = false
+    @State private var pauseOverride: Bool?
     @State private var failure: String?
 
     private var active: Bool { visible && phase == .active }
+    private var paused: Bool { pauseOverride ?? reduceMotion }
 
     // Retina canvases already draw at their device pixel ratio. At lower
     // densities, resolve four samples per pixel into this frame’s drawable.
@@ -278,7 +283,7 @@ struct TokyoPreview: View {
     }
 
     private var surface: some View {
-        MetalView { frame in
+        MetalView(maximumDisplayScale: 2) { frame in
             do {
                 guard let model else { return }
                 if renderer == nil { renderer = try Renderer(device: frame.device) }
@@ -299,9 +304,8 @@ struct TokyoPreview: View {
         .accessibilityLabel("Littlest Tokyo. Drag to orbit and pinch to zoom.")
         .task {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
-            if !Task.isCancelled && !drewFrame && active {
-                failure = "Live view unavailable. This browser needs WebGPU."
-            }
+            // A slow adapter can still produce its first frame. Keep the view mounted.
+            if !Task.isCancelled && !drewFrame && active { waitingForGPU = true }
         }
     }
 
@@ -312,6 +316,7 @@ struct TokyoPreview: View {
                 if !drewFrame || !active || failure != nil {
                     AsyncImage(url: site.url("tokyo.png")) { $0.resizable().scaledToFit() } placeholder: { ProgressView() }
                         .frame(width: side, height: side)
+                        .accessibilityLabel("Littlest Tokyo, a miniature city with a tram passing the shops.")
                         .allowsHitTesting(false)
                 }
             }
@@ -319,17 +324,19 @@ struct TokyoPreview: View {
             .cornerRadius(28)
             if let failure {
                 Text(failure).font(.system(size: 14, weight: .medium)).padding(.top, 8)
+            } else if waitingForGPU && !drewFrame {
+                Text("Live view unavailable. This scene needs WebGPU.")
+                    .font(.system(size: 14, weight: .medium)).padding(.top, 8)
             }
             HStack(spacing: side < 320 ? 6 : 10) {
                 if drewFrame && failure == nil {
                     Button(paused ? "Play" : "Pause") {
-                        paused.toggle()
-                        model?.paused = paused
+                        pauseOverride = !paused
                     }
                     Text("·")
                     Button("Reset") { model?.reset() }
                     Text("·")
-                } else if failure == nil {
+                } else if failure == nil && !waitingForGPU {
                     Text("Loading scene…")
                 }
                 Link("By Glen Fox", destination: site.url("https://sketchfab.com/models/94b24a60dc1b48248de50bf087c0f042"))
@@ -338,9 +345,13 @@ struct TokyoPreview: View {
             .font(.system(size: 13, weight: .medium)).buttonStyle(.plain)
             .foregroundColor(ink).frame(height: 44)
         }
+        .onChange(of: paused) { _, value in model?.paused = value }
         .task {
-            do { model = try await ModelDemo(page: site.url("app/"), tokyo: true, inline: true) }
-            catch { failure = "Couldn’t load the 3D model." }
+            do {
+                let tokyo = try await ModelDemo(page: site.url("app/"), tokyo: true, inline: true)
+                tokyo.paused = paused
+                model = tokyo
+            } catch { failure = "Couldn’t load the 3D model." }
         }
     }
 }

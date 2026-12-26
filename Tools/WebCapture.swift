@@ -149,11 +149,25 @@ func checkSite(root: String, url: String, output: String) throws {
     func visit(_ path: String, expecting labels: [String]) throws {
         _ = try request(root + "/url", ["url": url + path])
         try expect(labels, at: path)
+        let navigation = try request(root + "/execute/sync", ["script": """
+            const links = Array.from(document.links);
+            const targets = ["quick-start/", "documentation/", "examples/", "https://github.com/AttilaTheFun/three"];
+            return document.querySelectorAll("h1").length === 1 && targets.every(path =>
+                links.some(a => a.href === new URL(path, document.baseURI).href &&
+                                a.tabIndex >= 0 && a.innerText.trim() && a.getBoundingClientRect().width > 0));
+            """, "args": []])
+        guard navigation as? Bool == true else {
+            throw CaptureError.invalidResponse("Heading or navigation at " + url + path)
+        }
     }
     func expect(_ labels: [String], at path: String) throws {
         for _ in 0..<100 {
             Thread.sleep(forTimeInterval: 0.2)
-            let result = try request(root + "/execute/sync", ["script": "return document.body.innerText", "args": []])
+            // The prebuilt DOM has the same labels before the controls work.
+            let result = try request(root + "/execute/sync", [
+                "script": "return document.querySelector('[data-iso-prebuilt]') ? '' : document.body.innerText",
+                "args": [],
+            ])
             if let text = result as? String, labels.allSatisfy({ text.contains($0) }) { return }
         }
         throw CaptureError.invalidResponse("Missing website content at " + url + path)
@@ -230,6 +244,15 @@ func checkSite(root: String, url: String, output: String) throws {
             ])
         }
     }
+    try command("Emulation.setEmulatedMedia", [
+        "features": [["name": "prefers-reduced-motion", "value": "reduce"]],
+    ])
+    try visit("", expecting: ["Play\n", "Reset", "Glen Fox"])
+    try choose("Play")
+    try expect(["Pause"], at: "play with reduced motion")
+    try choose("Pause")
+    try expect(["Play\n"], at: "pause again")
+    try command("Emulation.setEmulatedMedia", ["features": []])
     try visit("documentation/index.html", expecting: ["Scenes and cameras", "Browse +", "PerspectiveCamera"])
     try choose("Browse +")
     try expect(["Instancing", "RenderTarget"], at: "phone menu")
@@ -240,7 +263,22 @@ func checkSite(root: String, url: String, output: String) throws {
         "width": 1300, "height": 960, "deviceScaleFactor": 1, "mobile": false,
     ])
     try visit("documentation/index.html#RenderTarget", expecting: ["init(frame: MetalViewFrame)", "import ThreeIsomer"])
+    _ = try screenshot("reference")
     _ = try request(root + "/execute/sync", ["script": "document.querySelector('input').focus()", "args": []])
+    // Check the name Chrome exposes to screen readers, including native controls.
+    let tree = try request(root + "/goog/cdp/execute", [
+        "cmd": "Accessibility.getFullAXTree", "params": [:] as [String: Any],
+    ]) as? [String: Any]
+    let nodes = tree?["nodes"] as? [[String: Any]] ?? []
+    guard let field = nodes.first(where: { node in
+        let role = (node["role"] as? [String: Any])?["value"] as? String
+        let name = (node["name"] as? [String: Any])?["value"] as? String
+        return role == "textbox" && (name == "Find a type or member" || name == "Search Three types and members")
+    }) else { throw CaptureError.invalidResponse("Reference search accessibility") }
+    let sources = (field["name"] as? [String: Any])?["sources"] as? [[String: Any]] ?? []
+    print("Reference search AX name", (field["name"] as? [String: Any])?["value"] as? String ?? "",
+          "sources", sources.compactMap { $0["attribute"] as? String })
+    _ = try screenshot("search-focus")
     try command("Input.insertText", ["text": "setMatrixAt"])
     try expect(["InstancedMesh", "setMatrixAt"], at: "member search")
     try choose("setMatrixAt")
@@ -249,6 +287,24 @@ func checkSite(root: String, url: String, output: String) throws {
                                                 "Lighting and blending", "Embedded GLB", "Pause"])
     try choose("Textured cube")
     try expect(["procedural wood texture"], at: "cube example")
+
+    // In a browser without WebGPU, SwiftUI should still render the site.
+    try command("Page.addScriptToEvaluateOnNewDocument", [
+        "source": "Object.defineProperty(navigator, 'gpu', {value: undefined})",
+    ])
+    try visit("", expecting: ["Live view unavailable", "Glen Fox", "Quick Start"])
+    let fallback = try request(root + "/execute/sync", ["script": """
+        const poster = [...document.images].find(image => image.src.endsWith('/tokyo.png'));
+        return !navigator.gpu && poster?.naturalWidth > 0 && poster.getBoundingClientRect().width > 0
+            && !!document.querySelector('h1') && !document.body.innerText.includes('Loading scene');
+        """, "args": []])
+    _ = try screenshot("no-webgpu")
+    guard fallback as? Bool == true else { throw CaptureError.invalidResponse("No WebGPU fallback") }
+    try visit("examples/#cube", expecting: ["Waiting for WebGPU", "Textured cube", "View Swift"])
+    try visit("documentation/", expecting: ["Scenes and cameras", "PerspectiveCamera"])
+    try visit("quick-start/", expecting: ["Draw a textured cube", "final class CubeDemo"])
+    try checkHighlighting(type: "CubeDemo")
+    print("No-WebGPU fallback, reference and Quick Start passed")
 }
 
 func capture(url: String, output: String, reference: String? = nil, center: [UInt8] = [], site: Bool = false) throws {

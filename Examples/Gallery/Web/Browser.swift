@@ -52,6 +52,7 @@ struct BrowserPage: View {
     @State private var reference: [Reference] = []
     @State private var failed = false
     @State private var query = ""
+    @FocusState private var searchFocused: Bool
     @State private var choice: String?
     @State private var expanded = false
 
@@ -72,7 +73,7 @@ struct BrowserPage: View {
     private func title(_ label: String) -> some View {
         let size: CGFloat = compact ? 28 : 38
         return Text(label).font(.system(size: size, weight: .bold)).tracking(-size * 0.035)
-            .accessibilityAddTraits(.isHeader)
+            .accessibilityHeading(.h1)
     }
 
     private func caption(_ label: String) -> some View {
@@ -115,11 +116,18 @@ struct BrowserPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
                 if docs {
-                    caption("Guides").padding(.leading, 10)
-                    ForEach(guides, id: \.id) { row($0.title, id: $0.id) }
-                    caption("API reference").padding(.top, 16).padding(.leading, 10)
                     TextField("Find a type or member", text: $query)
-                        .textFieldStyle(.roundedBorder).padding(.bottom, 8)
+                        .focused($searchFocused)
+                        .accessibilityLabel("Search Three types and members")
+                        .textFieldStyle(.roundedBorder)
+                        .background(RoundedRectangle(cornerRadius: 8)
+                            .stroke(searchFocused ? accent : Color.clear, lineWidth: 2))
+                        .padding(.bottom, 8)
+                    if filter.isEmpty {
+                        caption("Guides").padding(.leading, 10)
+                        ForEach(guides, id: \.id) { row($0.title, id: $0.id) }
+                        caption("API reference").padding(.top, 16).padding(.leading, 10)
+                    }
                     if reference.isEmpty {
                         Text(failed ? "Couldn’t load the reference." : "Loading symbols…")
                     } else if matches.isEmpty {
@@ -291,19 +299,29 @@ private struct ExampleSurface: View {
     @Environment(\.scenePhase) private var phase
     @State private var scene: GalleryScene?
     @State private var failure: String?
+    @State private var drewFrame = false
+    @State private var waiting = false
 
     var body: some View {
         ZStack {
             if let failure { Text(failure) }
             else if let scene, scene.demo == id, phase == .active {
-                MetalView { frame in
-                    do { try scene.draw(frame) }
-                    catch { failure = "Couldn’t draw this example." }
+                MetalView(maximumDisplayScale: 2) { frame in
+                    do {
+                        try scene.draw(frame)
+                        if !drewFrame { drewFrame = true }
+                    } catch { failure = "Couldn’t draw this example." }
+                }.task {
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    if !Task.isCancelled && !drewFrame { waiting = true }
                 }
+                if waiting && !drewFrame { Text("Waiting for WebGPU. You can still view the Swift source.") }
             } else { ProgressView() }
         }.task(id: id) {
             let next = GalleryScene(demo: id)
             failure = nil
+            waiting = false
+            drewFrame = false
             if next.showModel {
                 next.load(page: page) { scene = next }
             } else { scene = next }

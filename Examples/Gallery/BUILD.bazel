@@ -13,8 +13,7 @@ swift_library(
         "@platforms//os:wasi": [
             "Web/Browser.swift",
             "Web/Reference.swift",
-            # Isomer v0.80.1 excludes the Apache-2.0 Storybook highlighter from the registry.
-            "Web/SwiftHighlighter.swift",
+            "@isomer//shared/swift_highlighter:srcs",
         ],
         "//conditions:default": [],
     }),
