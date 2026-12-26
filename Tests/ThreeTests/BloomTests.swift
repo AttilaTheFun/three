@@ -1,0 +1,56 @@
+import Metal
+import Testing
+import Three
+
+@Test @MainActor func bloomThresholdAndResize() async throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let queue = try #require(device.makeCommandQueue())
+    let bloom = try UnrealBloomPass(queue: queue, strength: 1, radius: 0.5, threshold: 0.5)
+
+    // The offscreen inputs use linear unorm samples. The output is display encoded.
+    func image(_ size: Int, _ level: UInt8) throws -> any MTLTexture {
+        let input = try RenderTarget.offscreen(queue: queue, width: size, height: size)
+        let texture = try #require(input.pass.colorAttachments[0].texture)
+        let bytes = [UInt8](repeating: level, count: size * size * 4)
+        bytes.withUnsafeBytes {
+            texture.replace(region: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0,
+                            withBytes: $0.baseAddress!, bytesPerRow: size * 4)
+        }
+        return texture
+    }
+    func sample(_ size: Int, over level: UInt8? = nil, mix: Float = 1) async throws -> Int {
+        let input = try image(size, 51)
+        let base = try level.map { try image(size, $0) }
+        let target = try RenderTarget.offscreen(queue: queue, width: size, height: size)
+        let output = try #require(target.pass.colorAttachments[0].texture)
+        let command = try #require(queue.makeCommandBuffer())
+        try bloom.encode(input, over: base, mixStrength: mix, into: target, commandBuffer: command)
+        #expect(bloom.drawCount == 13)
+        let ok = await withCheckedContinuation { done in
+            command.addCompletedHandler { result in done.resume(returning: result.status == .completed) }
+            command.commit()
+        }
+        try #require(ok)
+        var pixel = [UInt8](repeating: 0, count: 4)
+        pixel.withUnsafeMutableBytes {
+            output.getBytes($0.baseAddress!, bytesPerRow: 4,
+                from: MTLRegionMake2D(size/2, size/2, 1, 1), mipmapLevel: 0)
+        }
+        return Int(pixel[0])
+    }
+    let dim = try await sample(65)
+    #expect(abs(dim - 124) <= 1)
+    bloom.threshold = 0
+    let bright = try await sample(65)
+    #expect((225...233).contains(bright))
+    let resized = try await sample(31)
+    #expect(abs(bright - resized) <= 1)
+    let baseOnly = try await sample(31, over: 102, mix: 0)
+    #expect(abs(baseOnly - 170) <= 1)
+    let layered = try await sample(31, over: 102, mix: 0.5)
+    #expect(abs(bright - layered) <= 2)
+    bloom.toneMapping = .neutral
+    bloom.toneMappingExposure = 0
+    let black = try await sample(31)
+    #expect(black == 0)
+}
