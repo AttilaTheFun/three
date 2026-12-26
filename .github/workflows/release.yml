@@ -1,0 +1,154 @@
+# "release" runs all checks and proposes a verified draft with its proof.
+# "prerelease" prepares a draft without a proof. Each app is signed once.
+# Only pages.yml runs when the reviewed release is published.
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Propose a verified release or prepare a prerelease draft
+        type: choice
+        options: [release, prerelease]
+        default: release
+        required: true
+concurrency:
+  group: release
+  cancel-in-progress: false
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 240
+    permissions:
+      contents: write
+      actions: read
+      id-token: write
+    env:
+      KIND: ${{ inputs.run }}
+      APPLE_PROFILES_SECRET: apple-profiles-11
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Require a successful main run for this commit
+        if: inputs.run == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/main.yml/runs?branch=main&head_sha=$GITHUB_SHA&status=success" \
+            --jq '.workflow_runs[].head_sha' | grep -Fx "$GITHUB_SHA"
+      - name: Build release tools without signing keys
+        run: |
+          /opt/nimbus/bin/nimbus job cache-write --wait-for-job 600
+          rc="$(/opt/nimbus/bin/nimbus job bazel-config --no-apple-on-linux)"
+          printf 'import %s\n' "$(realpath "$rc")" > .bazelrc.user
+          cd Tools/Release
+          cp ../../.bazelrc.user .
+          bazel build //:all
+          root="$(bazel info execution_root)"
+          for tool in sign release rcodesign dmg mac_vm tests_proof proof_diff; do
+            files="$(bazel cquery --output=files "//:$tool")"
+            path="${files%%$'\n'*}"
+            test -x "$root/$path"
+            echo "BUILD_TOOLS_${tool^^}=$root/$path" >> "$GITHUB_ENV"
+          done
+      - name: Stamp and check the release line
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          plist=Examples/Gallery/Info.plist
+          version="$("$BUILD_TOOLS_RELEASE" version --output "$GITHUB_OUTPUT" --build-number "$plist" "$plist")"
+          "$BUILD_TOOLS_RELEASE" check-line "$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Build unsigned Apple apps and capture Release on Metal
+        run: |
+          cmp Package.resolved Examples/Gallery/Package.resolved
+          mkdir -p "$RUNNER_TEMP/three/Tools"
+          cp -R Package.swift Package.resolved Sources Tests Examples "$RUNNER_TEMP/three/"
+          cp Tools/NativeProof.swift "$RUNNER_TEMP/three/Tools/"
+          skip=0
+          if [ "$KIND" = prerelease ]; then skip=1; fi
+          "$BUILD_TOOLS_MAC_VM" --folder "$RUNNER_TEMP/three" --env "THREE_BUILD_ONLY=$skip" \
+            --out .ci/packages --out .ci/captures -- swift Tools/NativeProof.swift
+          mv "$RUNNER_TEMP/three/.ci" .ci
+      - name: Build the optimized Wasm app and capture the Pages image
+        run: |
+          bazel build -c opt //Examples/Gallery:web
+          gallery=bazel-bin/Examples/Gallery
+          THREE_POSTER=1 swift Tools/WebCapture.swift "$gallery/web" "$gallery/web_site" .ci/tokyo.png
+          swift Tools/Website.swift "$VERSION" "$gallery/web_site" .ci/tokyo.png .ci/site
+          (cd .ci/site && zip -qr ../web.zip .)
+      - name: Run the portable, shader and image checks
+        if: inputs.run == 'release'
+        run: |
+          swift test 2>&1 | tee .ci/portable.log
+          bazel run -c opt //:ShaderChecks
+          swift Tools/WebCapture.swift --native .ci/captures
+          THREE_WEB_PATH=app/ swift Tools/WebCapture.swift bazel-bin/Examples/Gallery/web .ci/site .ci/web.png
+      - name: Assemble the test results and renderer proof
+        if: inputs.run == 'release'
+        run: |
+          "$BUILD_TOOLS_TESTS_PROOF" --app Three --version "$VERSION" --out .ci/proof \
+            'tests/linux=ThreeCore on Linux=.ci/portable.log' 'tests/apple=ThreeCore and Metal on macOS=.ci/captures/tests.txt'
+          swift Tools/AssembleProof.swift .ci/proof .ci/captures .ci/web.png
+          (cd .ci/proof && zip -qr ../proof.zip .)
+      - name: Save comparison images on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: comparison
+          path: |
+            .ci/captures/**/*.png
+            .ci/web*.png
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 1
+      - name: Compare with the previous proof
+        if: inputs.run == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$BUILD_TOOLS_PROOF_DIFF" make .ci/proof.zip --out .ci/proof-diff.json'
+      - name: Sign once and notarize the Mac app
+        run: |
+          keys="$(/opt/nimbus/bin/nimbus job secrets-fetch apple-development-p12 apple-developer-id-p12 \
+            apple-notary-key apple-notary-key-id apple-notary-issuer "$APPLE_PROFILES_SECRET" | tail -1)"
+          trap 'rm -rf "$keys"' EXIT
+          mkdir "$RUNNER_TEMP/assets"
+          "$BUILD_TOOLS_SIGN" apple --keys "$keys" --app Three --ipa-kind development --variant Production \
+            --rcodesign "$BUILD_TOOLS_RCODESIGN" --dmg "$BUILD_TOOLS_DMG" \
+            --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" \
+            --out "$RUNNER_TEMP/assets" .ci/packages/Three.ipa .ci/packages/Three.zip
+      - name: Checksum the downloads and attach the complete draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets="$RUNNER_TEMP/assets"
+          cp .ci/web.zip "$assets/Three-$VERSION-web.zip"
+          test -s "$assets/Three-$VERSION-web.zip"
+          (cd "$assets" && sha256sum * > SHA256SUMS)
+          cp Release.md .ci/notes.md
+          printf '\n[Build %s](%s/%s/actions/runs/%s)\n' "$VERSION" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> .ci/notes.md
+          "$BUILD_TOOLS_RELEASE" draft "$VERSION" --kind prerelease --notes .ci/notes.md --app Three
+          "$BUILD_TOOLS_RELEASE" attach "v$VERSION" "$assets" --together 3
+          if [ "$KIND" = release ]; then
+            mkdir "$RUNNER_TEMP/proof"
+            cp .ci/proof.zip .ci/proof-diff.json "$RUNNER_TEMP/proof/"
+            "$BUILD_TOOLS_RELEASE" attach "v$VERSION" "$RUNNER_TEMP/proof"
+          fi
+      - name: Download the draft and propose only a verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          downloaded="$(mktemp -d "$RUNNER_TEMP/downloaded.XXXXXX")"
+          gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -D "$downloaded"
+          propose=()
+          if [ "$KIND" = release ]; then propose=(--propose); fi
+          "$BUILD_TOOLS_RELEASE" check "$VERSION" --app Three --bundle-id com.LoganShire.Three --kind "$KIND" \
+            --package ios.ipa --package macos.zip --package macos.dmg \
+            --signed "$RUNNER_TEMP/assets" --downloaded "$downloaded" "${propose[@]}"

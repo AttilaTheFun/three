@@ -1,0 +1,56 @@
+name: Deploy Pages
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag (empty for the latest release)
+        required: false
+        default: ""
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url || steps.retry.outputs.page_url }}
+    steps:
+      - name: Verify the published web package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          if [ -z "$TAG" ]; then TAG="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"; fi
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" = false
+          site="Three-${TAG#v}-web.zip"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$site" -p SHA256SUMS
+          grep -F "  $site" SHA256SUMS | sha256sum -c -
+          unzip -q "$site" -d site
+          test -f site/index.html && test -f site/app/index.html && test -s site/app/app.wasm
+          tar -cf artifact.tar -C site .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/deploy-pages@v4
+        id: publish
+        continue-on-error: true
+      - if: steps.publish.outcome == 'failure'
+        run: sleep 30
+      - uses: actions/deploy-pages@v4
+        id: retry
+        if: steps.publish.outcome == 'failure'

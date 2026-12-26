@@ -199,6 +199,10 @@ func capture(url: String, output: String, reference: String? = nil, center: [UIn
         if poster {
             let middle = pixel(size / 2, size / 2)
             if clear[0] > 180 && clear[0] < 250 && middle != clear && middle[0] < 160 { return }
+        } else if url.hasSuffix("?ISO_THREE_PROOF=1") {
+            let dom = try request(root + "/execute/sync", ["script": "return document.body.innerText", "args": []])
+            if let labels = dom as? String, labels.contains("Glen Fox"),
+               clear[0] > 180 && clear[0] < 250 && near != clear && near[0] < 160 { return }
         } else if url.hasSuffix("=interactive") {
             if clear[0] > 180 && clear[0] < 250 && near != clear && near[0] < 160 {
                 try interact(root: root, output: output)
@@ -308,7 +312,9 @@ func checkGallery() throws {
             }
             try checkTram(path + ".tokyo-0.png", path + ".tokyo-1.png")
             if ProcessInfo.processInfo.environment["THREE_TOKYO"] != nil { return }
-            try capture(url: url + "?test=interactive", output: path + ".gallery.png")
+            // Keep the review screenshot at time zero. Exercise playback and controls separately.
+            try capture(url: url + "?ISO_THREE_PROOF=1", output: path + ".gallery.png")
+            try capture(url: url + "?test=interactive", output: path + ".interactive.png")
             try capture(url: url + "?ISO_THREE_DEMO=glb", output: CommandLine.arguments[3] + ".glb.png")
             try capture(url: url + "?ISO_THREE_DEMO=instances&ISO_THREE_TIME=0",
                         output: CommandLine.arguments[3] + ".instances.png")

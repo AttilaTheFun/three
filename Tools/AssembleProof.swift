@@ -25,8 +25,12 @@ let apple = CommandLine.arguments[2], web = CommandLine.arguments[3]
 let manifest = folder.appendingPathComponent("proof.json")
 guard var proof = try JSONSerialization.jsonObject(with: Data(contentsOf: manifest)) as? [String:Any],
       proof["format"] as? Int == 2, proof["app"] as? String == "Three",
-      var items = proof["items"] as? [[String:Any]], !items.isEmpty,
-      items.allSatisfy({ $0["kind"] as? String == "tests" && $0["result"] as? String == "passed" }) else {
+      var items = proof["items"] as? [[String:Any]],
+      items.compactMap({ $0["id"] as? String }).sorted() == ["tests/apple", "tests/linux"],
+      items.allSatisfy({
+          $0["kind"] as? String == "tests" && $0["result"] as? String == "passed"
+              && ($0["tests"] as? Int ?? 0) > 0 && $0["failures"] as? Int == 0
+      }) else {
     throw InvalidProof("Missing or failing test suite")
 }
 
@@ -48,8 +52,9 @@ func screen(_ id: String, _ title: String, _ source: String, square: Bool = true
                   "width": values[0], "height": values[1]])
 }
 
-try screen("ios/gallery", "Littlest Tokyo on iPhone", apple + "/iOS.png", square: false)
+try screen("ios/gallery", "Littlest Tokyo on iPhone Simulator", apple + "/iOS.png", square: false)
 try screen("macos/gallery", "Littlest Tokyo on Mac", apple + "/macOS.png", square: false)
+try screen("web/gallery", "Littlest Tokyo in the browser · Wasm and WebGPU", web + ".gallery.png")
 for (platform, label, prefix) in [("ios", "iPhone Simulator", apple + "/iPhone/"),
                                   ("macos", "macOS", apple + "/Mac/"),
                                   ("web", "WebGPU", web + ".")] {
@@ -63,6 +68,8 @@ for (platform, label, prefix) in [("ios", "iPhone Simulator", apple + "/iPhone/"
 for (demo, name) in [("instances", "10,000 instances"), ("glb", "Embedded GLB"), ("lighting", "Blending and lighting")] {
     try screen("web/" + demo, name + " · WebGPU", web + "." + demo + ".png")
 }
+try screen("macos/probe", "Metal offscreen readback", apple + "/offscreen.png")
+try screen("web/probe", "WebGPU probe after offscreen readback", web)
 proof["items"] = items
 try JSONSerialization.data(withJSONObject: proof, options: [.prettyPrinted, .sortedKeys])
     .write(to: manifest, options: .atomic)
