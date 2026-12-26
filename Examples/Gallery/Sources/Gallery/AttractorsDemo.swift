@@ -15,6 +15,7 @@ final class AttractorsDemo {
     var spin: Float = 2.75
     var needsReset = true
     private let initialize, advance: any MTLComputePipelineState
+    private let output: LinearOutput
     private let particles: any MTLRenderPipelineState
     private let positions, velocities, indices: any MTLBuffer
     private var azimuth = atan2(Float(3), 8)
@@ -37,7 +38,8 @@ final class AttractorsDemo {
         descriptor.vertexFunction = library.makeFunction(name: "spriteVertex")
         descriptor.fragmentFunction = library.makeFunction(name: "spriteFragment")
         let color = descriptor.colorAttachments[0]!
-        color.pixelFormat = format
+        output = try LinearOutput(device: device, format: format)
+        color.pixelFormat = .rgba16Float
         color.isBlendingEnabled = true
         color.sourceRGBBlendFactor = .one
         color.destinationRGBBlendFactor = .one
@@ -123,6 +125,13 @@ final class AttractorsDemo {
         if !paused {
             for _ in 0..<steps { try dispatch(advance, command: command) }
         }
+        try output.render(into: target, command: command) { linear in
+            try drawParticles(into: linear, view: view, command: command)
+        }
+        needsReset = false
+    }
+
+    private func drawParticles(into target: RenderTarget, view: Matrix4, command: any MTLCommandBuffer) throws {
         target.pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
         guard let encoder = command.makeRenderCommandEncoder(descriptor: target.pass) else {
             throw RenderError.commandFailed("Particle render encoder")
@@ -135,7 +144,6 @@ final class AttractorsDemo {
         encoder.drawIndexedPrimitives(type: .triangle, indexCount: 6 * batch, indexType: .uint16,
             indexBuffer: indices, indexBufferOffset: 0, instanceCount: (count + batch - 1) / batch)
         encoder.endEncoding()
-        needsReset = false
     }
 
     static let shader = """
@@ -210,13 +218,8 @@ final class AttractorsDemo {
         return sprite;
     }
 
-    float displayValue(float value) {
-        if (value <= 0.0031308) { return 12.92 * value; }
-        return 1.055 * pow(value, 1.0 / 2.4) - 0.055;
-    }
-
     fragment float4 spriteFragment(Sprite sprite [[stage_in]]) {
-        return float4(displayValue(sprite.color.r), displayValue(sprite.color.g), displayValue(sprite.color.b), 1.0);
+        return float4(sprite.color, 1.0);
     }
     """
 }

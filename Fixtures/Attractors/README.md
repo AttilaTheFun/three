@@ -4,7 +4,7 @@ Open the gallery with `?ISO_THREE_DEMO=attractors` or use the same environment v
 
 The [Swift demo](../../Examples/Gallery/Sources/Gallery/AttractorsDemo.swift) uses Three's perspective camera and render target. Gallery owns the Metal pipelines. Two private buffers hold position with mass and velocity, 8 MiB total at full count. A kernel initializes them from fixed offsets using the [three.js hash](https://github.com/mrdoob/three.js/blob/ef8cc6431ec0caea30aa9326dcf5d55d83f77391/src/nodes/math/Hash.js). A second kernel applies gravity and spin from three attractors, caps speed, damps velocity and wraps positions. Each submitted simulation step advances 1/60 second, as in the [pinned TSL example](https://github.com/mrdoob/three.js/blob/ef8cc6431ec0caea30aa9326dcf5d55d83f77391/examples/webgpu_tsl_compute_attractors_particles.html). Playback speed therefore depends on submission rate.
 
-One indexed draw reads the buffers directly. Each instance covers up to 1024 camera-facing quads. Set `ISO_THREE_BATCH=1` to measure a single quad per instance. Both modes use identical kernels. The Swift version uses a single-sample color attachment and converts particle colors to sRGB before additive blending. The three.js reference has an output conversion pass, so overlapping particles can differ. The gallery leaves out the inspector, helper rings, individual attractor transforms and other material controls.
+One indexed draw reads the buffers directly. Each instance covers up to 1024 camera-facing quads. Set `ISO_THREE_BATCH=1` to measure a single quad per instance. Both modes use identical kernels. Both engines add the particles in a linear, single-sample RGBA16F texture, then draw a full-screen triangle to convert the result to sRGB. This preserves the brightness of overlapping particles. The gallery leaves out the inspector, helper rings, individual attractor transforms and other material controls.
 
 ## Measure steady-state WebGPU performance
 
@@ -81,3 +81,9 @@ Batching accounted for most of the measured particle throughput difference on Sw
 At step 75 the 8,192-particle Swift renders with and without batching were pixel-identical. Both Swift and three.js lit 2,605 pixels. Eight pixel locations differed in whether they were lit. Mean absolute red, green and blue differences for the terrain view were 0.131, 0.079 and 0.059 on a 0–255 scale.
 
 A separate short full-count check used four warmup submissions and eight measured intervals, three.js first. The median was 7,087.5 ms for three.js and 105.0 ms for batched Swift. Queueing produced several very short intervals. Prefer the longer runs above for performance comparisons and repeat on hardware.
+
+## Linear blending check
+
+At 800 × 600, compare the 262,144-particle images with four warmup submissions and eight measured intervals. This short run checks pixels at step 12. Use longer runs for performance.
+
+With Chromium 161 and SwiftShader the previous single-pass Swift implementation converted each sprite to sRGB before blending. Its mean absolute RGB difference from the pinned three.js frame was 0.710 on a 0–255 scale. With the linear intermediate texture this fell to 0.009. The number of pixels where any channel differed by more than 10 fell from 11,608 to 34. Both engines now issue two draws. The timing table above predates this extra pass.
