@@ -13,3 +13,7 @@ The daylight environment was baked from the Three.js r188 Sky at the example's s
 - Model by PixelMannen (2014), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 - Rigging and animation by tomkranis (2014), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - Conversion to glTF by @AsoboStudio and @scurest (2017), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+# HDR environments
+
+The studio and color room use prefiltered lighting generated from [RoomEnvironment](https://github.com/mrdoob/three.js/blob/ef8cc6431ec0caea30aa9326dcf5d55d83f77391/examples/jsm/environments/RoomEnvironment.js) and [DebugEnvironment](https://github.com/mrdoob/three.js/blob/ef8cc6431ec0caea30aa9326dcf5d55d83f77391/examples/jsm/environments/DebugEnvironment.js) from three.js r188. See the three.js MIT license in Notices.txt. Studio lighting follows the model-viewer reference room.

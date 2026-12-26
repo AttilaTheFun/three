@@ -1,28 +1,37 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>Export the r188 daylight environment</title>
+<title>Export r188 environment maps</title>
 <script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
 <script type="module">
 import * as T from "three";
-import { Sky } from "./objects/Sky.js";
 
-// Bake the static sky once, with the example's parameters. This page is not
-// shipped with the app. The gallery loads only the six filtered cube levels.
+// This page is a reference tool. The app receives only the baked textures.
 const renderer = new T.WebGLRenderer();
-const sky = new Sky();
-sky.scale.setScalar(10000);
-const u = sky.material.uniforms;
-u.mieCoefficient.value = 0;
-u.rayleigh.value = 3;
-u.mieDirectionalG.value = 0.7;
-u.cloudElevation.value = 1;
-u.sunPosition.value.set(-0.8, 0.19, 0.56);
+const studio = location.hash === "#studio", debug = location.hash === "#debug";
+let environment;
+if (studio) {
+  const { RoomEnvironment } = await import("./environments/RoomEnvironment.js");
+  environment = new RoomEnvironment();
+} else if (debug) {
+  const { DebugEnvironment } = await import("./environments/DebugEnvironment.js");
+  environment = new DebugEnvironment();
+} else {
+  const { Sky } = await import("./objects/Sky.js");
+  environment = new Sky();
+  environment.scale.setScalar(10000);
+  const u = environment.material.uniforms;
+  u.mieCoefficient.value = 0;
+  u.rayleigh.value = 3;
+  u.mieDirectionalG.value = 0.7;
+  u.cloudElevation.value = 1;
+  u.sunPosition.value.set(-0.8, 0.19, 0.56);
+}
 const background = location.hash === "#background";
 const resolution = background ? 1024 : 256;
 const target = background
   ? new T.WebGLCubeRenderTarget(resolution, {type:T.HalfFloatType})
-  : new T.PMREMGenerator(renderer).fromScene(sky);
-if (background) new T.CubeCamera(1, 20000, target).update(renderer, sky);
+  : new T.PMREMGenerator(renderer).fromScene(environment);
+if (background) new T.CubeCamera(1, 20000, target).update(renderer, environment);
 const gl = renderer.getContext();
 const handle = renderer.properties.get(target.texture).__webglTexture;
 const width = resolution * 3;
@@ -70,9 +79,9 @@ const png = await new Promise(resolve => canvas.toBlob(resolve));
 const bytes = new Uint8Array(await png.arrayBuffer());
 window.skyBytes = bytes.toBase64();
 const link = document.createElement("a");
-link.textContent = "Save the prefiltered sky";
+link.textContent = "Save the environment map";
 link.href = URL.createObjectURL(new Blob([bytes]));
-link.download = background ? "Sky.png" : "Daylight.png";
+link.download = studio ? "Studio.png" : debug ? "DebugRoom.png" : background ? "Sky.png" : "Daylight.png";
 document.body.appendChild(link);
 document.body.style.backgroundColor = "#40709e";
 </script>
