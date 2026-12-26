@@ -107,7 +107,7 @@ private struct SitePage: View {
             (Text("Three.js" + middle + "for Swift") + Text(".").foregroundColor(accent))
                 .font(.system(size: size, weight: .bold)).tracking(-size * 0.055)
                 .accessibilityAddTraits(.isHeader)
-            Text("Build 3D scenes in Swift. Render them with Metal on iPhone, iPad and Mac, or with Isomer and WebGPU in the browser.")
+            Text("Build 3D scenes in Swift. Three uses Apple Metal on iPhone, iPad and Mac. In the browser, Isomer’s Metal API renders the same scenes with WebGPU.")
                 .font(.system(size: compact ? 17 : min(21, max(17, width * 0.045))))
                 .foregroundColor(ink.opacity(0.87)).lineSpacing(5)
                 .padding(.vertical, compact ? 18 : 26)
@@ -130,8 +130,11 @@ private struct SitePage: View {
                 link("Apache 2.0", repository + "/blob/main/LICENSE", size: 13)
                 if !compact { Spacer() }
                 link("Gallery source", repository + "/tree/main/Examples/Gallery", size: 13)
-                link("Isomer", "https://github.com/AttilaTheFun/isomer", size: 13)
                 link("Three.js", "https://threejs.org/", size: 13)
+            }
+            HStack(spacing: 12) {
+                link("Write Swift in Playground ↗", "https://attilathefun.github.io/playground/", size: 13)
+                link("About Isomer ↗", "https://attilathefun.github.io/isomer/", size: 13)
             }
             Text("Three is an independent Swift port with no affiliation to the Three.js project.")
                 .multilineTextAlignment(.center).font(.system(size: 13)).foregroundColor(ink.opacity(0.7))
@@ -193,6 +196,7 @@ private struct SitePage: View {
             Text("Create the scene once. Place the camera two units in front of the cube, then update its aspect ratio and the cube’s rotation each frame.")
             Source(url: site.url("CubeDemo.txt"))
             Text("Pass a texture to CubeDemo and call draw from your render loop. With Isomer’s MetalView, add the ThreeIsomer library and use try RenderTarget(frame: frame) for each frame.")
+            link("Explore Isomer’s SwiftUI and Metal APIs ↗", "https://attilathefun.github.io/isomer/")
             link("Open the cube →", "app/?ISO_THREE_DEMO=cube", size: 16)
             link("Read the full Swift source ↗", repository + "/blob/main/Examples/Gallery/Sources/Gallery/CubeDemo.swift")
         }

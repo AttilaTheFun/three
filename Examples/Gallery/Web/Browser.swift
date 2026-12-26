@@ -148,6 +148,10 @@ struct BrowserPage: View {
             title(section.title)
             Text(section.text)
             Source(url: site.url(section.id + ".txt")).id(section.id)
+            if section.id == "rendering" {
+                Text("This site uses Isomer’s DOM renderer for text and controls. Each live scene draws inside a MetalView. Isomer translates the Metal calls and shaders for WebGPU.")
+                link("Explore Isomer ↗", "https://attilathefun.github.io/isomer/")
+            }
             if section.id == "scenes" { link("Get started with Three →", "quick-start/") }
             if let example = examples.first(where: { $0.id == section.example }) {
                 link("Example · " + example.title + " →", "examples/#" + example.id)
