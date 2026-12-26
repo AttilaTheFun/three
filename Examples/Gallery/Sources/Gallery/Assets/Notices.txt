@@ -255,3 +255,9 @@ Model by PixelMannen (2014), CC0 1.0
 https://creativecommons.org/publicdomain/zero/1.0/
 Rigging and animation © 2014 tomkranis and glTF conversion © 2017 @AsoboStudio and @scurest, CC BY 4.0
 https://creativecommons.org/licenses/by/4.0/
+
+Flower from Nature Pack by Kenney, CC0 1.0
+https://www.kenney.nl/assets/nature-pack
+https://creativecommons.org/publicdomain/zero/1.0/
+Mesh separation and color adjustments by Don McCurdy.
+https://github.com/mrdoob/three.js/tree/ef8cc6431ec0caea30aa9326dcf5d55d83f77391/examples/models/gltf/Flower
