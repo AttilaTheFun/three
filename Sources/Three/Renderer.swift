@@ -15,6 +15,7 @@ public final class Renderer {
     private struct PipelineKey: Hashable {
         let color: MTLPixelFormat
         let blend: Bool
+        let samples: Int
     }
 
     private struct Buffers {
@@ -219,14 +220,14 @@ public final class Renderer {
                     uploadedBytes += texture.rgba.count
                 }
             }
-            try preparePipeline(format, blend: blend, write: item.depthWrite)
+            try preparePipeline(format, blend: blend, samples: target.samples, write: item.depthWrite)
         }
         buffers = buffers.filter { geometryKeys.contains($0.key) }
         textures = textures.filter { textureKeys.contains($0.key) }
         let pass = try RenderPass(command, target: target)
         let encoder = pass.encoder
         for (i, item) in packets.enumerated() {
-            let key = PipelineKey(color: format, blend: item.alphaMode == .blend)
+            let key = PipelineKey(color: format, blend: item.alphaMode == .blend, samples: target.samples)
             guard let pipeline = pipelines[key], let geometry = buffers[item.geometryKey] else {
                 throw RenderError.commandFailed("Missing prepared resources")
             }
@@ -306,11 +307,11 @@ public final class Renderer {
         samplers[key] = state
     }
 
-    private func preparePipeline(_ format: MTLPixelFormat, blend: Bool, write: Bool) throws {
-        // One shader variant and layout, always single-sample with depth32Float.
-        let key = PipelineKey(color: format, blend: blend)
+    private func preparePipeline(_ format: MTLPixelFormat, blend: Bool, samples: Int, write: Bool) throws {
+        let key = PipelineKey(color: format, blend: blend, samples: samples)
         if pipelines[key] == nil {
             let descriptor = MTLRenderPipelineDescriptor()
+            descriptor.rasterSampleCount = samples
             descriptor.vertexFunction = library.makeFunction(name: "meshVertex")
             descriptor.fragmentFunction = library.makeFunction(name: "meshFragment")
             descriptor.depthAttachmentPixelFormat = .depth32Float
