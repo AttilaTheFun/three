@@ -43,9 +43,13 @@ Reuse a renderer on one device. Import `ThreeIsomer` to construct `try RenderTar
 | Transforms | Float vectors, radians for six Euler orders, parent-first world transforms, right-handed +Y up |
 | Cameras | Perspective with vertical FOV in degrees, orthographic, automatic projection updates |
 | Geometry | Indexed triangles, box or typed vertices, explicit 40-byte GPU layout |
-| Materials | Textured basic color, alpha masking, object-level back-to-front blending |
+| Materials | Textured basic and Lambert diffuse, alpha masking, object-level back-to-front blending |
+| Lighting | Ambient and one directional light, linear RGB |
+| Picking | Raycaster from normalized screen coordinates, optional recursive traversal |
 | Depth | Single sample, depth32Float, less-equal test, mirrored winding |
 | Hosts | Apple SwiftPM, Wasm through Bazel and Isomer 0.78.1 |
+
+Use `Texture.image(width:height:rgba:)` for a decoded top-left color image. This flips Y and treats the bytes as sRGB. Use `Texture(width:height:rgba:)` for raw data. Like Three.js DataTexture it leaves the rows in place and skips color conversion. Both paths use bilinear filtering.
 
 Intersecting transparent objects can sort incorrectly because the renderer sorts by each object's center. See the [compatibility manifest](Compatibility/manifest.json) for differences from Three.js r188.
 
@@ -53,7 +57,8 @@ Intersecting transparent objects can sort incorrectly because the renderer sorts
 
 - Run `swift test` on Linux for the portable tests or on macOS with Metal for both CPU and GPU checks.
 - Run `bazel run //:ShaderChecks` on Linux to translate both sets of MSL entry points.
-- Run `bazel build //Examples/Gallery:web` and then `swift Tools/WebCapture.swift bazel-bin/Examples/Gallery/web bazel-bin/Examples/Gallery/web_site /tmp/probe.png` in Nimbus CI. This checks the probe and compares the cube at 0 and 1 second with the [WebGL fixtures](Compatibility/Reference/README.md).
+- Run `bazel build //Examples/Gallery:web` and then `swift Tools/WebCapture.swift bazel-bin/Examples/Gallery/web bazel-bin/Examples/Gallery/web_site /tmp/probe.png` in Nimbus CI. This checks the probe, tests overlapping transparency and lighting, and compares the cube at 0 and 1 second with the [WebGL fixtures](Compatibility/Reference/README.md).
+
 ## Rendering probe
 
 With Swift 6.2 or later on a Metal-capable Mac, run the tests and open the gallery from this directory.
@@ -72,11 +77,9 @@ cd Examples/Gallery
 xcodebuild -project Three.xcodeproj -scheme ThreeGallery -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 
-On Linux, run `swift test` for portable math tests. With Bazelisk and clang installed, `bazel run //:ShaderChecks` builds the same renderer against Isomer Metal and translates both probe entry points to WGSL. The Bazel build uses Isomer 0.78.1, the release pinned in SwiftPM.
-
 ## Package layout
 
-- `ThreeCore` holds portable math, independent of GPU frameworks.
+- `ThreeCore` holds portable math, scene objects, assets and frame preparation, independent of GPU frameworks.
 - `Three` exposes the scene API and renders into Metal targets.
 - `ThreeIsomer` adapts an Isomer view frame to a render target.
 

@@ -42,6 +42,6 @@ final class CubeDemo {
                 pixels += [UInt8(rgb[0]), UInt8(rgb[1]), UInt8(rgb[2]), 255]
             }
         }
-        return try Texture(width: 128, height: 128, rgba: pixels)
+        return try Texture.image(width: 128, height: 128, rgba: pixels)
     }
 }

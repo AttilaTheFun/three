@@ -87,8 +87,43 @@
     "upstream": "src/textures/Texture.js",
     "swift": "Texture",
     "status": "partial",
-    "differences": ["RGBA8 CPU bytes", "sRGB by default", "Linear filtering without mipmaps"],
-    "tests": ["sharedAssetSnapshots", "texturedMeshAndCache"]
+    "differences": ["Texture.image decodes top-left RGBA8 as sRGB and flips Y by default", "Three.js Texture defaults to no color space", "Linear filtering without mipmaps"],
+    "tests": ["textureDefaults", "sharedAssetSnapshots", "texturedMeshAndCache"]
+  },
+  {
+    "upstream": "src/textures/DataTexture.js",
+    "swift": "Texture(width:height:rgba:colorSpace:flipY:)",
+    "status": "partial",
+    "differences": ["Linear RGBA8 without Y flip by default", "Linear filtering without mipmaps"],
+    "tests": ["textureDefaults"]
+  },
+  {
+    "upstream": "src/core/Raycaster.js",
+    "swift": "Raycaster",
+    "status": "partial",
+    "differences": ["Indexed meshes only", "Returns object, face index, distance, world point and UV"],
+    "tests": ["pickMirroredMesh", "pickPerspective"]
+  },
+  {
+    "upstream": "src/materials/MeshLambertMaterial.js",
+    "swift": "MeshLambertMaterial",
+    "status": "partial",
+    "differences": ["Diffuse color and texture only", "Double sided lighting uses front normals"],
+    "tests": ["lightSnapshot", "overlappingTransparency"]
+  },
+  {
+    "upstream": "src/lights/AmbientLight.js",
+    "swift": "AmbientLight",
+    "status": "partial",
+    "differences": ["Linear RGB vectors"],
+    "tests": ["lightSnapshot", "overlappingTransparency"]
+  },
+  {
+    "upstream": "src/lights/DirectionalLight.js",
+    "swift": "DirectionalLight",
+    "status": "partial",
+    "differences": ["One visible directional light", "No shadows"],
+    "tests": ["lightSnapshot", "overlappingTransparency"]
   },
   {
     "upstream": "src/renderers/WebGLRenderer.js",

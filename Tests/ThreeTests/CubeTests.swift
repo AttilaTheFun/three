@@ -27,7 +27,7 @@ private final class CubeDemo {
 @Test @MainActor func texturedMeshAndCache() async throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
     let queue = try #require(device.makeCommandQueue())
-    let texture = try Texture(width: 2, height: 2, rgba: [
+    let texture = try Texture.image(width: 2, height: 2, rgba: [
         255, 0, 0, 255, 0, 255, 0, 255,
         0, 0, 255, 255, 255, 255, 255, 255,
     ])

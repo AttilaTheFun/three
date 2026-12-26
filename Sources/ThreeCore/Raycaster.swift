@@ -1,0 +1,91 @@
+public struct Ray: Sendable {
+    public var origin, direction: Vector3
+
+    public init(origin: Vector3 = .zero, direction: Vector3 = [0, 0, -1]) {
+        self.origin = origin
+        self.direction = normalized(direction)
+    }
+}
+
+@MainActor
+public struct Intersection {
+    public let object: Mesh
+    public let faceIndex: Int
+    public let distance: Float
+    public let point: Vector3
+    public let uv: SIMD2<Float>
+}
+
+@MainActor
+public final class Raycaster {
+    public var ray: Ray
+    public var near, far: Float
+
+    public init(origin: Vector3 = .zero, direction: Vector3 = [0, 0, -1],
+                near: Float = 0, far: Float = .infinity) {
+        self.ray = Ray(origin: origin, direction: direction)
+        self.near = near
+        self.far = far
+    }
+
+    /// Coordinates are normalized device coordinates with +Y pointing up.
+    public func setFromCamera(_ point: SIMD2<Float>, camera: Camera) {
+        camera.updateMatrixWorld()
+        let m = camera.projectionMatrix
+        let world = camera.matrixWorld
+        if camera is PerspectiveCamera {
+            let local = SIMD4((point.x + m.z.x) / m.x.x, (point.y + m.z.y) / m.y.y, -1, 0)
+            ray = Ray(origin: world.w.xyz, direction: (world * local).xyz)
+        } else {
+            let local = SIMD4((point.x - m.w.x) / m.x.x, (point.y - m.w.y) / m.y.y, 0, 1)
+            ray = Ray(origin: (world * local).xyz, direction: -world.z.xyz)
+        }
+    }
+
+    public func intersectObject(_ object: Object3D, recursive: Bool = true) -> [Intersection] {
+        object.updateMatrixWorld()
+        var hits: [Intersection] = []
+        func visit(_ node: Object3D) {
+            if let mesh = node as? Mesh { intersect(mesh, hits: &hits) }
+            if recursive { for child in node.children { visit(child) } }
+        }
+        visit(object)
+        hits.sort { $0.distance < $1.distance }
+        return hits
+    }
+
+    private func intersect(_ mesh: Mesh, hits: inout [Intersection]) {
+        guard let inverse = mesh.matrixWorld.invertedAffine() else { return }
+        let origin = (inverse * SIMD4(ray.origin, 1)).xyz
+        // Leave the direction unnormalized in object space. The triangle
+        // parameter then measures world distance even with nonuniform scales.
+        let direction = (inverse * SIMD4(ray.direction, 0)).xyz
+        let data = mesh.geometry.data
+        for start in stride(from: 0, to: data.indices.count, by: 3) {
+            let i = Int(data.indices[start]), j = Int(data.indices[start + 1]), k = Int(data.indices[start + 2])
+            let a = data.position(at: i)
+            let ab = data.position(at: j) - a
+            let ac = data.position(at: k) - a
+            let p = cross(direction, ac)
+            let det = dot(ab, p)
+            guard det != 0 else { continue }
+            if mesh.material.side == .front && det < 0 { continue }
+            if mesh.material.side == .back && det > 0 { continue }
+            let s = origin - a
+            let u = dot(s, p) / det
+            guard u >= 0, u <= 1 else { continue }
+            let q = cross(s, ab)
+            let v = dot(direction, q) / det
+            guard v >= 0, u + v <= 1 else { continue }
+            let t = dot(ac, q) / det
+            guard t >= 0, t >= near, t <= far else { continue }
+            func uv(_ index: Int) -> SIMD2<Float> {
+                let base = index * (GeometryData.stride / 4) + 6
+                return [data.packed[base], data.packed[base + 1]]
+            }
+            let interpolated = uv(i) * (1 - u - v) + uv(j) * u + uv(k) * v
+            hits.append(Intersection(object: mesh, faceIndex: start / 3, distance: t,
+                                     point: ray.origin + ray.direction * t, uv: interpolated))
+        }
+    }
+}

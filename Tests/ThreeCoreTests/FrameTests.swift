@@ -31,3 +31,24 @@ import ThreeCore
     for retire in delayed { retire() }
     #expect(pool.inFlight == 0)
 }
+
+@Test @MainActor func captureWaitsForCompletion() async throws {
+    let pool = FramePool()
+    var delayed = [@MainActor @Sendable () -> Void]()
+    for _ in 0..<3 {
+        try pool.interactive { (lease: consuming FrameLease) in
+            lease.submit { delayed.append($0) }
+        }
+    }
+    var acquired: Int?
+    let waiting = Task { @MainActor in
+        try await pool.capture { lease in acquired = lease.slot }
+    }
+    await Task.yield()
+    #expect(acquired == nil)
+    delayed[2]()
+    try await waiting.value
+    #expect(acquired == 2)
+    for retire in delayed { retire() }
+    #expect(pool.inFlight == 0)
+}

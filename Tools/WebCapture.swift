@@ -104,7 +104,16 @@ func capture(url: String, output: String, reference: String? = nil, center: [UIn
         }
         let clear = pixel(0, 0), near = pixel(256, 256), far = pixel(341, 256)
         print("Clear \(clear), near \(near), far \(far)")
-        if let reference {
+        if url.hasSuffix("=lighting") {
+            if pixel(256, 64) == [0, 255, 0] {
+                print("Left \(pixel(128, 256)), right \(pixel(384, 256))")
+                guard near == [128, 63, 64],
+                      pixel(128, 256) == [0, 127, 128],
+                      pixel(384, 256) == [128, 127, 0]
+                else { throw CaptureError.invalidResponse("Unexpected blend samples") }
+                return
+            }
+        } else if let reference {
             if near == center {
                 try compare(samples, output: output, baseline: reference)
                 return
@@ -132,6 +141,7 @@ func checkGallery() throws {
         if !server.isRunning { throw CaptureError.process("Gallery server") }
         if (try? run("/usr/bin/curl", ["-fsI", url])) != nil {
             try capture(url: url + "?ISO_THREE_DEMO=probe", output: CommandLine.arguments[3])
+            try capture(url: url + "?ISO_THREE_DEMO=lighting", output: CommandLine.arguments[3] + ".lighting.png")
             let metadata = try Data(contentsOf: URL(fileURLWithPath: "Fixtures/Cube/scene.json"))
             let cube = try JSONDecoder().decode(Fixture.self, from: metadata)
             for (i, time) in cube.captureTimes.enumerated() {
