@@ -1,1 +1,1 @@
-exports_files(["Package.swift"])
+exports_files(["Package.swift", "Package.resolved"])

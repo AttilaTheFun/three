@@ -1,3 +1,5 @@
+load("@rules_swift//swift:swift.bzl", "swift_binary")
+
 # Build with no keys present. CI invokes the binaries directly.
 exports_files(["Package.swift", "Package.resolved"])
 
@@ -23,4 +25,10 @@ alias(
         "@platforms//cpu:aarch64": "@dmg_linux_aarch64//:bin/dmg",
         "@platforms//cpu:x86_64": "@dmg_linux_x86_64//:bin/dmg",
     }),
+)
+
+swift_binary(
+    name = "gallery_settings",
+    srcs = ["GallerySettings.swift"],
+    features = ["swift.enable_v6"],
 )

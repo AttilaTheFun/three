@@ -1,5 +1,5 @@
 {
-  "originHash" : "19446b54e83c2514bfeab89882487b4e8ba6c56cf6f7cf9d95a7997121fb01a3",
+  "originHash" : "585defbad8653779d6d7d9009939da7534ba88432662126039a50a61bdc11bde",
   "pins" : [
     {
       "identity" : "grpc-swift-2",
@@ -25,6 +25,24 @@
       "location" : "https://github.com/AttilaTheFun/isomer.git",
       "state" : {
         "revision" : "329a457775caab18d4538c878269f5ad91abd5d4"
+      }
+    },
+    {
+      "identity" : "kscrash",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/kstenerud/KSCrash.git",
+      "state" : {
+        "revision" : "c3882b4db5e810a8ed4148b79cab29a173d4c5c5",
+        "version" : "2.6.1"
+      }
+    },
+    {
+      "identity" : "shireworks_kit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AttilaTheFun/shireworks_kit.git",
+      "state" : {
+        "revision" : "8ada4a50ae5899af511ded44763a372fb0123f3a",
+        "version" : "0.5.3"
       }
     },
     {
@@ -205,6 +223,15 @@
       "state" : {
         "revision" : "97add3185a407c9c2a8b5a09578c49bda2706dba",
         "version" : "1.9.1"
+      }
+    },
+    {
+      "identity" : "swift_sql",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AttilaTheFun/swift_sql.git",
+      "state" : {
+        "revision" : "feb21a6e9fe3aeac72c055c4092c34106a4f19df",
+        "version" : "0.35.0"
       }
     }
   ],

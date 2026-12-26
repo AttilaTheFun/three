@@ -1,6 +1,9 @@
 import Foundation
 import Isomer
 import Metal
+#if os(iOS) || os(macOS)
+import ShireworksKit
+#endif
 import SwiftUI
 import Three
 import ThreeIsomer
@@ -257,6 +260,12 @@ struct Gallery: App {
             }
             .onAppear { scene.load(page: nil) { loaded = true } }
             .onOpenURL { scene.load(page: $0) { loaded = true } }
+            #if os(iOS) || os(macOS)
+            .shireworks()
+            #endif
         }
+        #if os(macOS)
+        .commands { ShakeKitCommands() }
+        #endif
     }
 }
