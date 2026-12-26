@@ -13,10 +13,14 @@ final class CubeDemo {
         scene.add(cube)
     }
 
-    func draw(time: Double, target: RenderTarget, renderer: Renderer) throws {
-        camera.aspect = Float(target.width) / Float(target.height)
+    func update(time: Double, width: Int, height: Int) {
+        camera.aspect = Float(width) / Float(height)
         cube.rotation.x = Float(time) * 0.3
         cube.rotation.y = Float(time) * 0.6
+    }
+
+    func draw(time: Double, target: RenderTarget, renderer: Renderer) throws {
+        update(time: time, width: target.width, height: target.height)
         try renderer.render(scene, camera: camera, into: target)
     }
 
