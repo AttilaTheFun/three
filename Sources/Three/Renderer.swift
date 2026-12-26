@@ -130,6 +130,26 @@ public final class Renderer {
         }
         let snapshot = try SceneSnapshot(scene, camera: camera)
         try draw(snapshot, into: target, command: command, frame: frames[lease.slot])
+        commit(command, into: target, retaining: snapshot, lease: consume lease)
+    }
+
+    /// Submit several scene and postprocessing passes as one interactive frame.
+    /// Encode into the supplied command buffer. Presentation, submission and
+    /// the completion callback belong to the renderer.
+    @discardableResult
+    public func render(into target: RenderTarget, encode: (any MTLCommandBuffer) throws -> Void) throws -> Bool {
+        guard target.device === device else { throw RenderError.invalidTarget("Mismatched devices") }
+        return try slots.interactive { (lease: consuming FrameLease) in
+            guard let command = target.queue.makeCommandBuffer() else {
+                throw RenderError.commandFailed("Cannot allocate command buffer")
+            }
+            try encode(command)
+            commit(command, into: target, retaining: nil, lease: consume lease)
+        }
+    }
+
+    private func commit(_ command: any MTLCommandBuffer, into target: RenderTarget,
+                        retaining snapshot: SceneSnapshot?, lease: consuming FrameLease) {
         if let drawable = target.drawable { command.present(drawable) }
         let callback = onFrameComplete
         lease.submit { retire in
