@@ -21,6 +21,8 @@ extension Renderer {
         float4 eye;
         float4 properties;
         float4 emission;
+        float4x4 shadowClip;
+        float4 shadowParams;
     };
 
     struct Surface {
@@ -92,7 +94,7 @@ extension Renderer {
         return result;
     }
 
-    float3 displayColor(float3 color, float manual) {
+    float3 encodeColor(float3 color, float manual) {
         if (manual > 0.5) {
             return float3(encodeChannel(color.r), encodeChannel(color.g), encodeChannel(color.b));
         }
@@ -102,7 +104,7 @@ extension Renderer {
     fragment float4 basicFragment(BasicSurface input [[stage_in]], constant Draw &draw [[buffer(1)]],
                                   texture2d<float> image [[texture(0)]], sampler linearSampler [[sampler(0)]]) {
         float3 color = image.sample(linearSampler, input.uv).rgb * draw.tint.rgb;
-        return float4(displayColor(color, draw.options.z), 1.0);
+        return float4(encodeColor(color, draw.options.z), 1.0);
     }
 
     // Map a world-space direction to a clamped texel in the 3 x 2 cube atlas.
@@ -151,6 +153,69 @@ extension Renderer {
         return max(float3(visibility), ((visibility * a + b) * visibility + c) * visibility);
     }
 
+    float4 displayColor(float4 base, float4 options, float tone) {
+        float4 color = base;
+        if (tone > 0.5) { color = float4(aces(color.rgb), color.a); }
+        return float4(encodeColor(color.rgb, options.z), mix(1.0, color.a, options.w));
+    }
+
+    // Depth only. The color and shadow passes consume the same deformed
+    // vertex buffers and instance transforms for this frame.
+    struct DepthVertex {
+        float4 position [[position]];
+    };
+
+    vertex DepthVertex shadowVertex(uint id [[vertex_id]], uint instance [[instance_id]],
+                                    const device float4 *records [[buffer(2)]],
+                                    const device float *vertices [[buffer(0)]],
+                                    constant Draw &draw [[buffer(1)]]) {
+        uint i = id * 10u;
+        uint start = instance * 5u;
+        float4 local = records[start] * vertices[i] + records[start+1u] * vertices[i+1u]
+                     + records[start+2u] * vertices[i+2u] + records[start+3u];
+        DepthVertex result;
+        result.position = draw.shadowClip * (draw.model * local);
+        return result;
+    }
+
+    float3 lambert(float3 n, float3 visibility, float3 ambient,
+                   float3 toA, float3 colorA, float3 toB, float3 colorB, float3 toC, float3 colorC) {
+        float3 irradiance = ambient + colorA * (max(dot(n, toA), 0.0) * visibility.x);
+        irradiance += colorB * (max(dot(n, toB), 0.0) * visibility.y);
+        irradiance += colorC * (max(dot(n, toC), 0.0) * visibility.z);
+        return irradiance;
+    }
+
+    fragment float4 shadowLambertFragment(Surface input [[stage_in]], constant Draw &draw [[buffer(1)]],
+                                          texture2d<float> image [[texture(0)]], sampler linearSampler [[sampler(0)]],
+                                          depth2d<float> shadowMap [[texture(1)]]) {
+        constexpr sampler cmp(coord::normalized, address::clamp_to_edge, filter::linear, compare_func::less_equal);
+        float4 color = image.sample(linearSampler, input.uv) * draw.tint * input.color;
+        float3 n = normalize(input.normal);
+        float3 world = draw.eye.xyz - input.view + n * draw.shadowParams.y;
+        float4 projected = draw.shadowClip * float4(world, 1.0);
+        float2 uv = projected.xy * float2(0.5, -0.5) + float2(0.5);
+        float refDepth = projected.z + draw.shadowParams.x;
+        float d = draw.shadowParams.z;
+        float a = shadowMap.sample_compare(cmp, uv + float2(-d, -d), refDepth);
+        float b = shadowMap.sample_compare(cmp, uv + float2(d, -d), refDepth);
+        float c = shadowMap.sample_compare(cmp, uv + float2(-d, d), refDepth);
+        float e = shadowMap.sample_compare(cmp, uv + float2(d, d), refDepth);
+        float amount = (a + b + c + e) * 0.25;
+        if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0 ||
+            projected.z < 0.0 || projected.z > 1.0) {
+            amount = 1.0;
+        }
+        if (color.a < draw.options.y) { discard_fragment(); }
+        float light = draw.shadowParams.w;
+        float3 visibility = float3(light < 0.5 ? amount : 1.0,
+                                   abs(light - 1.0) < 0.5 ? amount : 1.0,
+                                   light > 1.5 ? amount : 1.0);
+        float3 energy = lambert(n, visibility, draw.ambient.rgb, draw.lightDirection.xyz, draw.lightColor.rgb,
+                                draw.direction2.xyz, draw.color2.rgb, draw.direction3.xyz, draw.color3.rgb);
+        return displayColor(float4(color.rgb * energy * 0.318309886, color.a), draw.options, draw.eye.w);
+    }
+
     fragment float4 meshFragment(Surface input [[stage_in]], constant Draw &draw [[buffer(1)]],
                                  bool facing [[front_facing]], texture2d<float> image [[texture(0)]],
                                  texture2d<float> ao [[texture(1)]], texture2d<float> sky [[texture(2)]],
@@ -195,14 +260,12 @@ extension Renderer {
             color = float4(scattered + reflected + emission, color.a);
         } else if (draw.ambient.w > 0.5) {
             float3 unitNormal = normalize(input.normal);
-            float cosine = max(dot(unitNormal, draw.lightDirection.xyz), 0.0);
-            float3 irradiance = draw.ambient.rgb + draw.lightColor.rgb * cosine;
-            irradiance += draw.color2.rgb * max(dot(unitNormal, draw.direction2.xyz), 0.0);
-            irradiance += draw.color3.rgb * max(dot(unitNormal, draw.direction3.xyz), 0.0);
+            float3 irradiance = lambert(unitNormal, float3(1.0), draw.ambient.rgb,
+                                        draw.lightDirection.xyz, draw.lightColor.rgb, draw.direction2.xyz,
+                                        draw.color2.rgb, draw.direction3.xyz, draw.color3.rgb);
             color = float4(color.rgb * irradiance * 0.318309886, color.a);
         }
-        if (draw.eye.w > 0.5) { color = float4(aces(color.rgb), color.a); }
-        return float4(displayColor(color.rgb, draw.options.z), mix(1.0, color.a, draw.options.w));
+        return displayColor(color, draw.options, draw.eye.w);
     }
     """
 }

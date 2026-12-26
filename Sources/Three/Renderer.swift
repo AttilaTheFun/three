@@ -19,11 +19,13 @@ public final class Renderer {
         let blend: Bool
         let samples: Int
         let basic: Bool
+        let receiver: Bool
 
-        init(color: MTLPixelFormat, samples: Int, item: DrawPacket, toneMapping: ToneMapping) {
+        init(color: MTLPixelFormat, samples: Int, item: DrawPacket, toneMapping: ToneMapping, shadows: Bool) {
             self.color = color
             self.samples = samples
             blend = item.alphaMode == .blend
+            receiver = shadows && item.receiveShadow && item.lit
             basic = item.alphaMode == .opaque && item.instances == nil && toneMapping == .none
                 && !item.lit && !item.standard && !item.sky
         }
@@ -44,11 +46,13 @@ public final class Renderer {
 
     private final class Frame {
         var depth: (any MTLTexture)?
+        var shadowMap: (any MTLTexture)?
         var instances: [Int: any MTLBuffer] = [:]
         var streams: [UInt64: Stream] = [:]
         var uniforms: (any MTLBuffer)?
     }
 
+    private var shadowPass: ShadowPass?
     private let frames = [Frame(), Frame(), Frame()]
     private var pipelines: [PipelineKey: any MTLRenderPipelineState] = [:]
     private var depthStates: [Bool: any MTLDepthStencilState] = [:]
@@ -122,7 +126,7 @@ public final class Renderer {
             throw RenderError.commandFailed("Cannot allocate command buffer")
         }
         let snapshot = try SceneSnapshot(scene, camera: camera)
-        try draw(snapshot.prepared(), lighting: snapshot.lighting, into: target, command: command, frame: frames[lease.slot])
+        try draw(snapshot, into: target, command: command, frame: frames[lease.slot])
         if let drawable = target.drawable { command.present(drawable) }
         let callback = onFrameComplete
         lease.submit { retire in
@@ -146,16 +150,19 @@ public final class Renderer {
     public func encode(_ scene: Scene, camera: Camera, into target: RenderTarget,
                        commandBuffer: any MTLCommandBuffer) throws {
         let snapshot = try SceneSnapshot(scene, camera: camera)
-        try draw(snapshot.prepared(), lighting: snapshot.lighting, into: target, command: commandBuffer, frame: Frame())
+        try draw(snapshot, into: target, command: commandBuffer, frame: Frame())
         commandBuffer.addCompletedHandler { _ in withExtendedLifetime(snapshot) {} }
     }
 
-    private func draw(_ packets: [DrawPacket], lighting: Lighting, into target: RenderTarget,
+    private func draw(_ snapshot: SceneSnapshot, into target: RenderTarget,
                       command: any MTLCommandBuffer, frame: Frame) throws {
         guard target.device === device, command.device === device,
               let format = target.pass.colorAttachments[0].texture?.pixelFormat else {
             throw RenderError.invalidTarget("Renderer and target must share a device")
         }
+        let lighting = snapshot.lighting
+        var packets = snapshot.prepared()
+        let visibleCount = packets.count
         if lighting.directionalCount > 3 && packets.contains(where: \.lit) {
             throw RenderError.unsupported("More than three directional lights", device: device.name)
         }
@@ -166,6 +173,24 @@ public final class Renderer {
         if environment == nil && packets.contains(where: { $0.standard || $0.sky }) {
             throw RenderError.invalidTarget("Sky and standard materials require a prefiltered environment")
         }
+        // Prepare geometry once for the union of both frusta. The color pass
+        // keeps its original ordering and never draws shadow-only casters.
+        var casters = [Int]()
+        if let shadow = lighting.shadow, packets.contains(where: { $0.receiveShadow && $0.lit }) {
+            let visible = Dictionary(uniqueKeysWithValues: packets.indices.map { (packets[$0].id, $0) })
+            for packet in snapshot.packets where shadow.includes(packet) {
+                guard packet.alphaMode == .opaque else {
+                    throw RenderError.unsupported("Non-opaque shadow caster", device: device.name)
+                }
+                if let index = visible[packet.id] {
+                    casters.append(index)
+                } else {
+                    casters.append(packets.count)
+                    packets.append(packet)
+                }
+            }
+        }
+        let shadow = casters.isEmpty ? nil : lighting.shadow
         let stride = 512
         guard packets.count <= Int.max / stride else { throw AssetError.sizeOverflow }
         let size = max(1, packets.count) * stride
@@ -191,7 +216,7 @@ public final class Renderer {
             let clip = item.clip
             let inverse = item.inverseWorld ?? Matrix4()
             let sign: Float = item.side == .back ? -1 : 1
-            let data: [SIMD4<Float>] = [
+            var data: [SIMD4<Float>] = [
                 clip.x, clip.y, clip.z, clip.w, item.color, options,
                 inverse.x * sign, inverse.y * sign, inverse.z * sign,
                 SIMD4(lighting.ambient, item.lit ? 1 : 0),
@@ -202,6 +227,11 @@ public final class Renderer {
                 SIMD4(item.eye, toneMapping == .acesFilmic ? 1 : 0),
                 item.surface, SIMD4(item.emission, item.occlusion == nil ? 0 : 1),
             ]
+            if let shadow {
+                let light = shadow.clip
+                data += [light.x, light.y, light.z, light.w,
+                         SIMD4(shadow.bias, shadow.normalBias, 0.5 / Float(shadow.mapSize), Float(shadow.lightIndex))]
+            }
             data.withUnsafeBytes { bytes in
                 memory.advanced(by: i * stride).copyMemory(from: bytes.baseAddress!, byteCount: bytes.count)
             }
@@ -222,6 +252,7 @@ public final class Renderer {
             if geometryIDs.insert(item.geometryKey.id).inserted {
                 try prepareGeometry(item, frame: frame)
             }
+            guard i < visibleCount else { continue }
             for texture in [item.texture, item.occlusion, item.emissiveMap].compactMap({ $0 }) {
                 try prepareSampler(texture.sampling)
                 textureKeys.insert(texture.key)
@@ -240,21 +271,15 @@ public final class Renderer {
                     uploadedBytes += texture.rgba.count
                 }
             }
-            let key = PipelineKey(color: format, samples: target.samples, item: item, toneMapping: toneMapping)
+            let key = PipelineKey(color: format, samples: target.samples, item: item,
+                                  toneMapping: toneMapping, shadows: shadow != nil)
             try preparePipeline(key, write: item.depthWrite)
         }
         buffers = buffers.filter { geometryIDs.contains($0.key) }
         frame.streams = frame.streams.filter { geometryIDs.contains($0.key) }
         textures = textures.filter { textureKeys.contains($0.key) }
-        let pass = try RenderPass(command, target: target)
-        let encoder = pass.encoder
-        for (i, item) in packets.enumerated() {
-            let key = PipelineKey(color: format, samples: target.samples, item: item, toneMapping: toneMapping)
-            guard let pipeline = pipelines[key], let geometry = buffers[item.geometryKey.id] else {
-                throw RenderError.commandFailed("Missing prepared resources")
-            }
-            encoder.setRenderPipelineState(pipeline)
-            encoder.setDepthStencilState(depthStates[item.depthWrite])
+        func drawGeometry(_ i: Int, _ geometry: Buffers, basic: Bool = false, on encoder: any MTLRenderCommandEncoder) {
+            let item = packets[i]
             encoder.setFrontFacing(item.mirrored ? .clockwise : .counterClockwise)
             switch item.side {
             case .front: encoder.setCullMode(.back)
@@ -263,11 +288,46 @@ public final class Renderer {
             }
             encoder.setVertexBuffer(geometry.vertices, offset: 0, index: 0)
             encoder.setVertexBuffer(uniforms, offset: i * stride, index: 1)
+            if !basic {
+                encoder.setVertexBuffer(item.instances == nil ? identity : frame.instances[i], offset: 0, index: 2)
+            }
+            encoder.drawIndexedPrimitives(type: .triangle, indexCount: item.geometry.indices.count,
+                indexType: .uint32, indexBuffer: geometry.indices, indexBufferOffset: 0,
+                instanceCount: item.instances.map { $0.count / 5 } ?? 1)
+            drawCount += 1
+        }
+
+        if let shadow {
+            let pass = try shadowPass ?? ShadowPass(device: device, library: library)
+            shadowPass = pass
+            let encoder = try pass.begin(command, size: shadow.mapSize, map: &frame.shadowMap)
+            defer { encoder.endEncoding() }
+            for i in casters {
+                guard let geometry = buffers[packets[i].geometryKey.id] else {
+                    throw RenderError.commandFailed("Missing shadow caster")
+                }
+                drawGeometry(i, geometry, on: encoder)
+            }
+        } else {
+            frame.shadowMap = nil
+        }
+
+        let pass = try RenderPass(command, target: target)
+        let encoder = pass.encoder
+        for (i, item) in packets.prefix(visibleCount).enumerated() {
+            let key = PipelineKey(color: format, samples: target.samples, item: item,
+                                  toneMapping: toneMapping, shadows: shadow != nil)
+            guard let pipeline = pipelines[key], let geometry = buffers[item.geometryKey.id] else {
+                throw RenderError.commandFailed("Missing prepared resources")
+            }
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setDepthStencilState(depthStates[item.depthWrite])
             encoder.setFragmentBuffer(uniforms, offset: i * stride, index: 1)
             encoder.setFragmentTexture(item.texture.flatMap { textures[$0.key] } ?? white, index: 0)
             encoder.setFragmentSamplerState(samplers[item.texture?.sampling ?? TextureSampling()], index: 0)
-            if !key.basic {
-                encoder.setVertexBuffer(item.instances == nil ? identity : frame.instances[i], offset: 0, index: 2)
+            if key.receiver {
+                encoder.setFragmentTexture(frame.shadowMap, index: 1)
+            } else if !key.basic {
                 encoder.setFragmentTexture(item.occlusion.flatMap { textures[$0.key] } ?? white, index: 1)
                 encoder.setFragmentTexture(environment ?? white, index: 2)
                 encoder.setFragmentTexture(item.emissiveMap.flatMap { textures[$0.key] } ?? white, index: 3)
@@ -275,10 +335,7 @@ public final class Renderer {
                 encoder.setFragmentSamplerState(samplers[item.occlusion?.sampling ?? TextureSampling()], index: 1)
                 encoder.setFragmentSamplerState(samplers[TextureSampling()], index: 2)
             }
-            encoder.drawIndexedPrimitives(type: .triangle, indexCount: item.geometry.indices.count,
-                indexType: .uint32, indexBuffer: geometry.indices, indexBufferOffset: 0,
-                instanceCount: item.instances.map { $0.count / 5 } ?? 1)
-            drawCount += 1
+            drawGeometry(i, geometry, basic: key.basic, on: encoder)
         }
         pass.finish()
     }
@@ -404,7 +461,8 @@ public final class Renderer {
             descriptor.rasterSampleCount = key.samples
             descriptor.vertexDescriptor = Self.vertexDescriptor(instances: !key.basic)
             descriptor.vertexFunction = library.makeFunction(name: key.basic ? "basicVertex" : "meshVertex")
-            descriptor.fragmentFunction = library.makeFunction(name: key.basic ? "basicFragment" : "meshFragment")
+            let fragment = key.receiver ? "shadowLambertFragment" : (key.basic ? "basicFragment" : "meshFragment")
+            descriptor.fragmentFunction = library.makeFunction(name: fragment)
             descriptor.depthAttachmentPixelFormat = .depth32Float
             let color = descriptor.colorAttachments[0]!
             color.pixelFormat = key.color
