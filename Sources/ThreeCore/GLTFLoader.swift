@@ -203,14 +203,24 @@ extension GLB {
                 return Vertex(positions.vector3(buffer, i), normal: normals?.vector3(buffer, i) ?? [0, 0, 1],
                               uv: uv?.vector2(buffer, i) ?? .zero, uv1: uv1?.vector2(buffer, i))
             }
-            // A non-indexed triangle list has three unique corners per face.
-            // Preserve their order so skin weights still index the same vertices.
-            if indices == nil, normals == nil {
-                try Vertex.setFaceNormals(&vertices)
-            }
-            let list = try (0..<indexCount).map { i in
+            var list = try (0..<indexCount).map { i in
                 if i.isMultiple(of: 4096) { try Task.checkCancellation() }
-                return indices?.uint(buffer, i) ?? UInt32(i)
+                let index = indices?.uint(buffer, i) ?? UInt32(i)
+                guard index < positions.count else { throw GLTFError.malformed("Vertex index") }
+                return index
+            }
+            if normals == nil {
+                if indices == nil {
+                    try Vertex.setFaceNormals(&vertices)
+                } else if p.attributes["JOINTS_0"] != nil {
+                    // Faces that are coplanar at rest can fold at a joint.
+                    // Expand their weights in the same corner order in skin().
+                    vertices = list.map { vertices[Int($0)] }
+                    list = vertices.indices.map(UInt32.init)
+                    try Vertex.setFaceNormals(&vertices)
+                } else {
+                    try Vertex.setIndexedFaceNormals(&vertices, indices: &list)
+                }
             }
             do { return try GeometryData(vertices: vertices, indices: list) }
             catch { throw GLTFError.malformed("Geometry: \(error)") }

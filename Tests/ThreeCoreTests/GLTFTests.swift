@@ -228,3 +228,66 @@ private func changing(vertices: [Float] = [], _ edit: (inout [String: Any]) -> V
     model.scene.add(OrthographicCamera())
     #expect(throws: GLTFError.self) { try model.clone() }
 }
+
+@Test @MainActor func indexedFlatNormals() async throws {
+    let bytes = try changing(vertices: [
+        0,0,0, 0,0,  1,0,0, 1,0,  0,1,0, 0,1,  0,0,1, 1,1
+    ]) { document in
+        let attributes = ["POSITION": 0, "TEXCOORD_0": 1, "TEXCOORD_1": 1]
+        let primitive: [String: Any] = ["attributes": attributes, "indices": 2]
+        document["meshes"] = [["primitives": [primitive]]]
+    }
+    let model = try await GLTFLoader().load(bytes)
+    let mesh = try #require(model.nodes[1].children.first as? Mesh)
+    let data = mesh.geometry.data
+    #expect(data.vertexCount == 6)
+    let corners = data.indices.map { data.vertex(at: Int($0)) }
+    let folded = Vector3(repeating: -1 / Float(3).squareRoot())
+    #expect(corners.prefix(3).allSatisfy { $0.normal == [0, 0, 1] })
+    #expect(corners.suffix(3).allSatisfy { $0.normal == folded })
+    for (a, b) in [(1, 3), (2, 5)] {
+        #expect(corners[a].position == corners[b].position)
+        #expect(corners[a].uv == corners[b].uv)
+        #expect(corners[a].uv1 == corners[b].uv1)
+    }
+}
+
+@Test @MainActor func indexedSkinRecomputesFlatNormals() async throws {
+    // Two coplanar triangles. Only the fourth vertex follows joint 1.
+    var values: [Float] = [0,0,0, 1,0,0, 0,1,0, 1,1,0]
+    let indices: [UInt16] = [0,1,2, 1,3,2]
+    values += indices.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+    values += [0, 0, 0, Float(bitPattern: 1)]
+    for _ in 0..<4 { values += [1,0,0,0] }
+    let bytes = try changing(vertices: values) { document in
+        document["bufferViews"] = [["buffer": 0, "byteLength": values.count * 4]]
+        document["images"] = []
+        document["textures"] = []
+        document["materials"] = []
+        let streams: [[String: Any]] = [
+            ["bufferView": 0, "count": 4, "type": "VEC3", "componentType": 5126],
+            ["bufferView": 0, "count": 6, "type": "SCALAR", "componentType": 5123, "byteOffset": 48],
+            ["bufferView": 0, "count": 4, "type": "VEC4", "componentType": 5121, "byteOffset": 60],
+            ["bufferView": 0, "count": 4, "type": "VEC4", "componentType": 5126, "byteOffset": 76],
+        ]
+        document["accessors"] = streams
+        let attributes = ["POSITION": 0, "JOINTS_0": 2, "WEIGHTS_0": 3]
+        let primitive: [String: Any] = ["attributes": attributes, "indices": 1]
+        document["meshes"] = [["primitives": [primitive]]]
+        document["nodes"] = [["mesh": 0, "skin": 0], [:], [:]]
+        document["scenes"] = [["nodes": [0, 1, 2]]]
+        document["skins"] = [["joints": [1, 2]]]
+    }
+    let model = try await GLTFLoader().load(bytes)
+    let mesh = try #require(model.nodes[0].children.first as? Mesh)
+    let initial = mesh.geometry.data
+    #expect(initial.indices == [0,1,2,3,4,5])
+    model.nodes[2].position.z = 1
+    try model.updateSkins()
+    let folded = mesh.geometry.data
+    for i in 0..<6 {
+        #expect(initial.vertex(at: i).normal == [0, 0, 1])
+        #expect(folded.position(at: i).z == (i == 4 ? 1 : 0))
+        #expect(folded.vertex(at: i).normal.z == (i < 3 ? 1 : 1 / Float(3).squareRoot()))
+    }
+}
