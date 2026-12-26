@@ -70,6 +70,12 @@ for (demo, name) in [("instances", "10,000 instances"), ("glb", "Embedded GLB"),
 }
 try screen("macos/probe", "Metal offscreen readback", apple + "/offscreen.png")
 try screen("web/probe", "WebGPU probe after offscreen readback", web)
+for device in ["desktop", "phone"] {
+    for scheme in ["light", "dark"] {
+        let name = "site-" + device + "-" + scheme
+        try screen("web/" + name, "Three website · \(device) · \(scheme)", web + "." + name + ".png", square: false)
+    }
+}
 proof["items"] = items
 try JSONSerialization.data(withJSONObject: proof, options: [.prettyPrinted, .sortedKeys])
     .write(to: manifest, options: .atomic)

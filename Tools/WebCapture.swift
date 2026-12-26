@@ -140,7 +140,61 @@ func interact(root: String, output: String) throws {
     }
 }
 
-func capture(url: String, output: String, reference: String? = nil, center: [UInt8] = []) throws {
+// The published tree has a Swift site one level above its standalone gallery.
+// Visit the actual paths, including direct loads that bypass the home page.
+func checkSite(root: String, url: String, output: String) throws {
+    func command(_ name: String, _ parameters: [String: Any]) throws {
+        _ = try request(root + "/goog/cdp/execute", ["cmd": name, "params": parameters])
+    }
+    func visit(_ path: String, expecting labels: [String]) throws {
+        _ = try request(root + "/url", ["url": url + path])
+        for _ in 0..<100 {
+            Thread.sleep(forTimeInterval: 0.2)
+            let result = try request(root + "/execute/sync", ["script": "return document.body.innerText", "args": []])
+            if let text = result as? String, labels.allSatisfy({ text.contains($0) }) { return }
+        }
+        throw CaptureError.invalidResponse("Missing website content at " + url + path)
+    }
+    func screenshot(_ name: String) throws -> Data {
+        guard let image = try request(root + "/screenshot") as? String, let data = Data(base64Encoded: image)
+        else { throw CaptureError.invalidResponse(name) }
+        let file = output + ".site-" + name + ".png"
+        try data.write(to: URL(fileURLWithPath: file))
+        return try run("/usr/bin/convert", [file, "-alpha", "off", "-depth", "8", "rgb:-"])
+    }
+
+    for (name, width, height) in [("desktop", 1300, 960), ("phone", 390, 844)] {
+        try command("Emulation.setDeviceMetricsOverride", [
+            "width": width, "height": height, "deviceScaleFactor": 1, "mobile": name == "phone",
+        ])
+        for scheme in ["light", "dark"] {
+            try command("Emulation.setEmulatedMedia", [
+                "features": [["name": "prefers-color-scheme", "value": scheme]],
+            ])
+            let id = name + "-" + scheme
+            try visit("", expecting: ["Quick Start", "Documentation", "Examples", "GitHub", "Pause", "Glen Fox"])
+            Thread.sleep(forTimeInterval: 0.5)
+            let first = try screenshot(id)
+            Thread.sleep(forTimeInterval: 1.15)
+            let second = try screenshot(id + "-next")
+            guard first.count == width * height * 3, second.count == first.count else {
+                throw CaptureError.invalidResponse("Website dimensions " + id)
+            }
+            var changed = 0
+            for index in stride(from: 0, to: first.count, by: 3) {
+                if abs(Int(first[index]) - Int(second[index])) > 32 { changed += 1 }
+            }
+            guard changed > 100 else { throw CaptureError.invalidResponse("No scene motion on " + id) }
+            print("Live website", id, changed, "pixels changed")
+        }
+    }
+    try visit("quick-start/index.html", expecting: ["Draw a textured cube", "final class CubeDemo"])
+    try visit("documentation/index.html", expecting: ["Scenes and cameras", "mesh = try InstancedMesh"])
+    try visit("examples/index.html", expecting: ["Littlest Tokyo", "Textured cube", "10,000 instances",
+                                                "Lighting and blending", "Embedded GLB"])
+}
+
+func capture(url: String, output: String, reference: String? = nil, center: [UInt8] = [], site: Bool = false) throws {
     let poster = url.contains("ISO_THREE_POSTER")
     let size = poster ? 1200 : 512
     let driver = Process()
@@ -169,6 +223,7 @@ func capture(url: String, output: String, reference: String? = nil, center: [UIn
     guard let id = session?["sessionId"] as? String else { throw CaptureError.invalidResponse("session") }
     let root = "session/" + id
     defer { _ = try? request(root, delete: true) }
+    if site { return try checkSite(root: root, url: url, output: output) }
     _ = try request(root + "/goog/cdp/execute", [
         "cmd": "Emulation.setDeviceMetricsOverride",
         "params": ["width": size, "height": size, "deviceScaleFactor": 1, "mobile": false] as [String: Any],
@@ -304,6 +359,9 @@ func checkGallery() throws {
                 return
             }
             let path = CommandLine.arguments[3]
+            if url.hasSuffix("/app/") {
+                try capture(url: String(url.dropLast("app/".count)), output: path, site: true)
+            }
             let tokyo = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: URL(fileURLWithPath: "Fixtures/Tokyo/scene.json")))
             for (i, time) in tokyo.captureTimes.enumerated() {
                 try capture(url: url + "?ISO_THREE_DEMO=tokyo&ISO_THREE_TIME=\(time)",

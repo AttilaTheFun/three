@@ -59,6 +59,10 @@ final class ModelDemo {
     private var lastFrame: Double?
     private var playback: Double = 0
     var paused = false
+    private let inline: Bool
+    var backdrop = MTLClearColorMake(0.7, 0.85, 1, 1)
+
+    func resume() { lastFrame = nil }
 
     func orbit(x: Float, y: Float, ended: Bool) {
         let offset = SIMD2(x, y)
@@ -90,14 +94,15 @@ final class ModelDemo {
         let azimuth = yaw + atan2(Float(5), 8)
         let elevation = pitch + atan2(Float(1.3), sqrt(Float(89)))
         let center = Vector3(0, 0.7, 0)
-        let distance = sqrt(Float(90.69)) * max(1.26, 1.13 / camera.aspect) / zoom
+        let distance = sqrt(Float(90.69)) * max(inline ? 1.12 : 1.26, 1.13 / camera.aspect) / zoom
         let horizontal = cos(elevation) * distance
         camera.position = center + Vector3(horizontal * sin(azimuth), distance * sin(elevation), horizontal * cos(azimuth))
         camera.lookAt(center)
         try mixer?.setTime(playback)
     }
 
-    init(page: URL?, tokyo: Bool) async throws {
+    init(page: URL?, tokyo: Bool, inline: Bool = false) async throws {
+        self.inline = inline
         let data = try await GalleryAssets.load(tokyo ? "Tokyo.glb" : "Swatches.glb", page: page)
         model = try await GLTFLoader(shading: tokyo ? .metallicRoughness : .baseColor).load(data)
         if tokyo {
@@ -107,12 +112,15 @@ final class ModelDemo {
             camera.lookAt([0, 0.7, 0])
             model.scene.position = [1, 1, 0]
             model.scene.scale = Vector3(repeating: 0.01)
-            let image = try await DecodedImage(data: GalleryAssets.load("Sky.png", page: page))
-            let skyMaterial = SkyMaterial()
-            skyMaterial.map = try Texture(width: image.width, height: image.height, rgba: image.pixels)
-            let sky = Mesh(geometry: BoxGeometry(8000, 8000, 8000), material: skyMaterial)
-            sky.renderOrder = -1
-            model.scene.add(sky)
+            // On the website the scene shares the page background.
+            if !inline {
+                let image = try await DecodedImage(data: GalleryAssets.load("Sky.png", page: page))
+                let skyMaterial = SkyMaterial()
+                skyMaterial.map = try Texture(width: image.width, height: image.height, rgba: image.pixels)
+                let sky = Mesh(geometry: BoxGeometry(8000, 8000, 8000), material: skyMaterial)
+                sky.renderOrder = -1
+                model.scene.add(sky)
+            }
             mixer = AnimationMixer(model)
             try mixer?.play()
         } else {
@@ -124,7 +132,7 @@ final class ModelDemo {
     func update(time: Double, target: RenderTarget, interactive: Bool = false) throws {
         if let camera = camera as? PerspectiveCamera {
             camera.aspect = Float(target.width) / Float(target.height)
-            target.pass.colorAttachments[0].clearColor = MTLClearColorMake(0.7, 0.85, 1, 1)
+            target.pass.colorAttachments[0].clearColor = backdrop
             if interactive { try updateOrbit(time: time, camera: camera) }
             else { try mixer?.setTime(time) }
         }

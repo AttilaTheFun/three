@@ -17,8 +17,39 @@ let site = URL(fileURLWithPath: CommandLine.arguments[4])
 let files = FileManager.default
 try files.createDirectory(at: site, withIntermediateDirectories: true)
 let page = try String(contentsOfFile: "Site/index.html", encoding: .utf8)
-try page.replacingOccurrences(of: "VERSION", with: version)
-    .write(to: site.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
+for (path, title) in [("", "3D graphics for Swift"), ("quick-start", "Quick Start"),
+                      ("documentation", "Documentation"), ("examples", "Examples")] {
+    let directory = path.isEmpty ? site : site.appendingPathComponent(path)
+    try files.createDirectory(at: directory, withIntermediateDirectories: true)
+    let preview = path.isEmpty ? #"<img src="tokyo.png" alt="Littlest Tokyo by Glen Fox">"# : ""
+    let prefetch = path.isEmpty ? """
+    <link rel="preload" as="fetch" href="app/assets/Tokyo.glb" crossorigin>
+    <link rel="preload" as="fetch" href="app/assets/Daylight.png" crossorigin>
+    """ : ""
+    try page.replacingOccurrences(of: "VERSION", with: version)
+        .replacingOccurrences(of: "ROOT", with: path.isEmpty ? "./" : "../")
+        .replacingOccurrences(of: "TITLE", with: "Three · " + title)
+        .replacingOccurrences(of: "HEADING", with: path.isEmpty ? "Three.js for Swift." : title)
+        .replacingOccurrences(of: "PREFETCH", with: prefetch)
+        .replacingOccurrences(of: "PREVIEW", with: preview)
+        .write(to: directory.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
+}
+// Excerpts come from the same Swift files that were just compiled into the gallery.
+let sources = URL(fileURLWithPath: "Examples/Gallery/Sources/Gallery")
+for (demo, start, end) in [("CubeDemo", "import Three", "    ///"),
+                            ("InstancesDemo", "        let material =", "        var seed:")] {
+    let source = try String(contentsOf: sources.appendingPathComponent(demo + ".swift"), encoding: .utf8)
+    guard let from = source.range(of: start), let to = source.range(of: end, range: from.upperBound..<source.endIndex) else {
+        fatalError("Missing website example in " + demo)
+    }
+    var example = String(source[from.lowerBound..<to.lowerBound])
+    if demo == "CubeDemo" {
+        example = example.trimmingCharacters(in: .newlines) + "\n}"
+    } else {
+        example = example.split(separator: "\n").map { String($0.dropFirst(8)) }.joined(separator: "\n")
+    }
+    try example.write(to: site.appendingPathComponent(demo + ".txt"), atomically: true, encoding: .utf8)
+}
 try files.copyItem(at: URL(fileURLWithPath: ".github/icon.png"), to: site.appendingPathComponent("icon.png"))
 try files.copyItem(at: poster, to: site.appendingPathComponent("tokyo.png"))
 try files.copyItem(at: app.resolvingSymlinksInPath(), to: site.appendingPathComponent("app"))
