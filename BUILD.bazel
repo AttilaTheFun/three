@@ -1,3 +1,4 @@
+load("@rules_swift//swift:swift_extract_symbol_graph.bzl", "swift_extract_symbol_graph")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_interop_hint", "swift_library")
 
@@ -53,4 +54,13 @@ swift_library(
         ":Three",
         "@isomer//:isomer",
     ],
+)
+
+# Extract with the same Swift aspect as docc_archive. The Isomer site
+# consumes declarations and comments directly, without running DocC Convert.
+swift_extract_symbol_graph(
+    name = "reference",
+    tags = ["manual"],
+    targets = [":ThreeCore", ":Three", ":ThreeIsomer"],
+    visibility = ["//Examples/Gallery:__pkg__"],
 )

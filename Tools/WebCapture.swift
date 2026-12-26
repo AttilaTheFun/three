@@ -182,7 +182,174 @@ func interact(root: String, output: String) throws {
     }
 }
 
-func capture(url: String, output: String, reference: String? = nil, center: [UInt8] = []) throws {
+// The published tree has a Swift site one level above its standalone gallery.
+// Visit the actual paths, including direct loads that bypass the home page.
+func checkSite(root: String, url: String, output: String) throws {
+    func command(_ name: String, _ parameters: [String: Any]) throws {
+        _ = try request(root + "/goog/cdp/execute", ["cmd": name, "params": parameters])
+    }
+    func visit(_ path: String, expecting labels: [String]) throws {
+        _ = try request(root + "/url", ["url": url + path])
+        try expect(labels, at: path)
+        let navigation = try request(root + "/execute/sync", ["script": """
+            const links = Array.from(document.links);
+            const targets = ["quick-start/", "documentation/", "examples/", "https://github.com/AttilaTheFun/three"];
+            return document.querySelectorAll("h1").length === 1 && targets.every(path =>
+                links.some(a => a.href === new URL(path, document.baseURI).href &&
+                                a.tabIndex >= 0 && a.innerText.trim() && a.getBoundingClientRect().width > 0));
+            """, "args": []])
+        guard navigation as? Bool == true else {
+            throw CaptureError.invalidResponse("Heading or navigation at " + url + path)
+        }
+    }
+    func expect(_ labels: [String], at path: String) throws {
+        for _ in 0..<100 {
+            Thread.sleep(forTimeInterval: 0.2)
+            // The prebuilt DOM has the same labels before the controls work.
+            let result = try request(root + "/execute/sync", [
+                "script": "return document.querySelector('[data-iso-prebuilt]') ? '' : document.body.innerText",
+                "args": [],
+            ])
+            if let text = result as? String, labels.allSatisfy({ text.contains($0) }) { return }
+        }
+        throw CaptureError.invalidResponse("Missing website content at " + url + path)
+    }
+    func screenshot(_ name: String) throws -> Data {
+        guard let image = try request(root + "/screenshot") as? String, let data = Data(base64Encoded: image)
+        else { throw CaptureError.invalidResponse(name) }
+        let file = output + ".site-" + name + ".png"
+        try data.write(to: URL(fileURLWithPath: file))
+        return try run("/usr/bin/convert", [file, "-alpha", "off", "-depth", "8", "rgb:-"])
+    }
+
+    for (name, width, height) in [("desktop", 1300, 960), ("phone", 390, 844)] {
+        try command("Emulation.setDeviceMetricsOverride", [
+            "width": width, "height": height, "deviceScaleFactor": 1, "mobile": name == "phone",
+        ])
+        for scheme in ["light", "dark"] {
+            try command("Emulation.setEmulatedMedia", [
+                "features": [["name": "prefers-color-scheme", "value": scheme]],
+            ])
+            let id = name + "-" + scheme
+            try visit("", expecting: ["Quick Start", "Documentation", "Examples", "GitHub", "Pause", "Glen Fox"])
+            Thread.sleep(forTimeInterval: 0.5)
+            let first = try screenshot(id)
+            Thread.sleep(forTimeInterval: 1.15)
+            let second = try screenshot(id + "-next")
+            guard first.count == width * height * 3, second.count == first.count else {
+                throw CaptureError.invalidResponse("Website dimensions " + id)
+            }
+            var changed = 0
+            for index in stride(from: 0, to: first.count, by: 3) {
+                if abs(Int(first[index]) - Int(second[index])) > 32 { changed += 1 }
+            }
+            guard changed > 100 else { throw CaptureError.invalidResponse("No scene motion on " + id) }
+            print("Live website", id, changed, "pixels changed")
+        }
+    }
+    // Verify what the DOM displays. A plain Text has all the same source
+    // words, but it loses the distinct colors of keywords and type names.
+    func checkHighlighting(type: String) throws {
+        let script = """
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        const colors = {};
+        while (walker.nextNode()) {
+            const node = walker.currentNode, token = node.data.trim();
+            if (token === "let" || token === arguments[0]) {
+                colors[token] = getComputedStyle(node.parentElement).color;
+            }
+        }
+        return colors.let && colors[arguments[0]] && colors.let !== colors[arguments[0]];
+        """
+        let highlighted = try request(root + "/execute/sync", ["script": script, "args": [type]])
+        guard highlighted as? Bool == true else { throw CaptureError.invalidResponse("Plain Swift code for " + type) }
+    }
+    try visit("quick-start/index.html", expecting: ["Draw a textured cube", "final class CubeDemo"])
+    try checkHighlighting(type: "CubeDemo")
+    func choose(_ label: String) throws {
+        let script = """
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+            const node = walker.currentNode;
+            if (node.data.trim() !== arguments[0]) continue;
+            node.parentElement.scrollIntoView({ block: "nearest" });
+            const rect = node.parentElement.getBoundingClientRect();
+            return [rect.x + rect.width / 2, rect.y + rect.height / 2];
+        }
+        return [];
+        """
+        guard let p = try request(root + "/execute/sync", ["script": script, "args": [label]]) as? [Double],
+              p.count == 2 else { throw CaptureError.invalidResponse("Missing button " + label) }
+        for action in ["mousePressed", "mouseReleased"] {
+            try command("Input.dispatchMouseEvent", [
+                "type": action, "x": p[0], "y": p[1], "button": "left", "clickCount": 1,
+            ])
+        }
+    }
+    try command("Emulation.setEmulatedMedia", [
+        "features": [["name": "prefers-reduced-motion", "value": "reduce"]],
+    ])
+    try visit("", expecting: ["Play\n", "Reset", "Glen Fox"])
+    try choose("Play")
+    try expect(["Pause"], at: "play with reduced motion")
+    try choose("Pause")
+    try expect(["Play\n"], at: "pause again")
+    try command("Emulation.setEmulatedMedia", ["features": []])
+    try visit("documentation/index.html", expecting: ["Scenes and cameras", "Browse +", "PerspectiveCamera"])
+    try choose("Browse +")
+    try expect(["Instancing", "RenderTarget"], at: "phone menu")
+    try choose("Instancing")
+    try expect(["mesh = try InstancedMesh"], at: "instancing")
+    try checkHighlighting(type: "InstancedMesh")
+    try command("Emulation.setDeviceMetricsOverride", [
+        "width": 1300, "height": 960, "deviceScaleFactor": 1, "mobile": false,
+    ])
+    try visit("documentation/index.html#RenderTarget", expecting: ["init(frame: MetalViewFrame)", "import ThreeIsomer"])
+    _ = try screenshot("reference")
+    _ = try request(root + "/execute/sync", ["script": "document.querySelector('input').focus()", "args": []])
+    // Check the name Chrome exposes to screen readers, including native controls.
+    let tree = try request(root + "/goog/cdp/execute", [
+        "cmd": "Accessibility.getFullAXTree", "params": [:] as [String: Any],
+    ]) as? [String: Any]
+    let nodes = tree?["nodes"] as? [[String: Any]] ?? []
+    guard let field = nodes.first(where: { node in
+        let role = (node["role"] as? [String: Any])?["value"] as? String
+        let name = (node["name"] as? [String: Any])?["value"] as? String
+        return role == "textbox" && (name == "Find a type or member" || name == "Search Three types and members")
+    }) else { throw CaptureError.invalidResponse("Reference search accessibility") }
+    let sources = (field["name"] as? [String: Any])?["sources"] as? [[String: Any]] ?? []
+    print("Reference search AX name", (field["name"] as? [String: Any])?["value"] as? String ?? "",
+          "sources", sources.compactMap { $0["attribute"] as? String })
+    _ = try screenshot("search-focus")
+    try command("Input.insertText", ["text": "setMatrixAt"])
+    try expect(["InstancedMesh", "setMatrixAt"], at: "member search")
+    try choose("setMatrixAt")
+    try expect(["← InstancedMesh", "func setMatrixAt", "preserve orientation"], at: "member")
+    try visit("examples/index.html", expecting: ["Littlest Tokyo", "Textured cube", "10,000 instances",
+                                                "Lighting and blending", "Embedded GLB", "Pause"])
+    try choose("Textured cube")
+    try expect(["procedural wood texture"], at: "cube example")
+
+    // In a browser without WebGPU, SwiftUI should still render the site.
+    try command("Page.addScriptToEvaluateOnNewDocument", [
+        "source": "Object.defineProperty(navigator, 'gpu', {value: undefined})",
+    ])
+    try visit("", expecting: ["Live view unavailable", "Glen Fox", "Quick Start"])
+    let fallback = try request(root + "/execute/sync", ["script": """
+        const poster = [...document.images].find(image => image.src.endsWith('/tokyo.png'));
+        return !navigator.gpu && poster?.naturalWidth > 0 && poster.getBoundingClientRect().width > 0
+            && !!document.querySelector('h1') && !document.body.innerText.includes('Loading scene');
+        """, "args": []])
+    _ = try screenshot("no-webgpu")
+    guard fallback as? Bool == true else { throw CaptureError.invalidResponse("No WebGPU fallback") }
+    try visit("examples/#cube", expecting: ["Waiting for WebGPU", "Textured cube", "View Swift"])
+    try visit("documentation/", expecting: ["Scenes and cameras", "PerspectiveCamera"])
+    try visit("quick-start/", expecting: ["Draw a textured cube", "final class CubeDemo"])
+    try checkHighlighting(type: "CubeDemo")
+    print("No-WebGPU fallback, reference and Quick Start passed")
+}
+
+func capture(url: String, output: String, reference: String? = nil, center: [UInt8] = [], site: Bool = false) throws {
     let poster = url.contains("ISO_THREE_POSTER")
     let size = poster ? 1200 : 512
     let driver = Process()
@@ -211,6 +378,7 @@ func capture(url: String, output: String, reference: String? = nil, center: [UIn
     guard let id = session?["sessionId"] as? String else { throw CaptureError.invalidResponse("session") }
     let root = "session/" + id
     defer { _ = try? request(root, delete: true) }
+    if site { return try checkSite(root: root, url: url, output: output) }
     _ = try request(root + "/goog/cdp/execute", [
         "cmd": "Emulation.setDeviceMetricsOverride",
         "params": ["width": size, "height": size, "deviceScaleFactor": 1, "mobile": false] as [String: Any],
@@ -346,6 +514,9 @@ func checkGallery() throws {
                 return
             }
             let path = CommandLine.arguments[3]
+            if url.hasSuffix("/app/") {
+                try capture(url: String(url.dropLast("app/".count)), output: path, site: true)
+            }
             let tokyo = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: URL(fileURLWithPath: "Fixtures/Tokyo/scene.json")))
             for (i, time) in tokyo.captureTimes.enumerated() {
                 try capture(url: url + "?ISO_THREE_DEMO=tokyo&ISO_THREE_TIME=\(time)",

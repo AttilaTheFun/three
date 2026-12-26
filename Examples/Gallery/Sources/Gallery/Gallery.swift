@@ -208,7 +208,11 @@ struct Gallery: App {
     var body: some SwiftUI.Scene {
         WindowGroup("Three") {
             #if os(WASI)
-            GalleryView()
+            if ProcessInfo.processInfo.environment["ISOMER_BUNDLE_IDENTIFIER"] == "com.LoganShire.Three.Site" {
+                ThreeWebsite()
+            } else {
+                GalleryView()
+            }
             #else
             GalleryView().shireworks()
             #endif
