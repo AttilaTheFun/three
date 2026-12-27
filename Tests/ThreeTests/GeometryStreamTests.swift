@@ -145,3 +145,46 @@ import Three
         try #require(completed)
     }
 }
+
+/// Exercise odd and even index counts across the 16-bit boundary. The last
+/// vertex is essential to the triangle, so a truncated index loses the image.
+@Test @MainActor func changingTopology() async throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let queue = try #require(device.makeCommandQueue())
+    let renderer = try Renderer(device: device)
+    let model = DynamicTriangles()
+    let (events, completion) = AsyncStream<Bool>.makeStream()
+    defer { completion.finish() }
+    renderer.onFrameComplete = { result in
+        if case .success = result { completion.yield(true) } else { completion.yield(false) }
+    }
+    var iterator = events.makeAsyncIterator()
+    let targets = try (0..<3).map { _ in
+        try RenderTarget.offscreen(queue: queue, width: 64, height: 64)
+    }
+    for (batch, count) in [6, 65536, 65537, 65536, 6, 6, 6].enumerated() {
+        for (slot, target) in targets.enumerated() {
+            let x: Float = (slot + batch).isMultiple(of: 2) ? -0.5 : 0.5
+            var vertices = Array(repeating: Vertex([x - 0.4, -0.5, 0]), count: count)
+            vertices[1] = Vertex([x + 0.4, -0.5, 0])
+            vertices[count - 1] = Vertex([x, 0.5, 0])
+            let triangle: [UInt32] = [0, 1, UInt32(count - 1)]
+            let doubled = batch == 0 ? slot != 0 : batch.isMultiple(of: 2)
+            let indices = doubled ? triangle + triangle : triangle
+            model.geometry.data = try GeometryData(vertices: vertices, indices: indices)
+            let submitted = try renderer.render(model.scene, camera: model.camera, into: target)
+            try #require(submitted)
+            let wide = count > 65536 || (batch == 0 && slot == 0)
+            let indexBytes = wide ? indices.count * 4 : doubled ? 12 : 8
+            #expect(renderer.uploadedBytes == count * GeometryData.stride + indexBytes)
+            if batch >= 5 { #expect(renderer.transientAllocations == 0) }
+        }
+        for _ in targets {
+            let result = await iterator.next()
+            try #require(result == true)
+        }
+        for (i, target) in targets.enumerated() {
+            try model.check(target, left: (batch + i).isMultiple(of: 2))
+        }
+    }
+}

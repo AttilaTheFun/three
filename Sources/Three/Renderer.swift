@@ -40,14 +40,17 @@ public final class Renderer {
     private struct Buffers {
         let vertices: any MTLBuffer
         let indices: any MTLBuffer
-        let indexData: [UInt32]
-        // Only immutable vertex storage may be read from a different slot.
+        let indexType: MTLIndexType
+        // Retain a reference to the immutable index array only while the
+        // topology has a fixed size. Mutable buffers never cross frame slots.
+        let indexData: [UInt32]?
         let immutableVersion: UInt64?
     }
 
     private struct Stream {
         let version: UInt64
         let vertices: any MTLBuffer
+        let indices: (any MTLBuffer)?
     }
 
     private final class Frame {
@@ -360,7 +363,7 @@ public final class Renderer {
                 encoder.setVertexBuffer(item.instances == nil ? identity : frame.instances[i], offset: 0, index: 2)
             }
             encoder.drawIndexedPrimitives(type: .triangle, indexCount: item.geometry.indices.count,
-                indexType: .uint32, indexBuffer: geometry.indices, indexBufferOffset: 0,
+                indexType: geometry.indexType, indexBuffer: geometry.indices, indexBufferOffset: 0,
                 instanceCount: item.instanceCount)
             drawCount += 1
         }
@@ -411,7 +414,7 @@ public final class Renderer {
         let data = item.geometry
         guard let previous = buffers[key.id] else {
             buffers[key.id] = try Buffers(vertices: buffer(data.packed), indices: buffer(data.indices),
-                                          indexData: data.indices, immutableVersion: key.version)
+                                          indexType: .uint32, indexData: data.indices, immutableVersion: key.version)
             return
         }
         guard previous.immutableVersion != key.version else { return }
@@ -420,31 +423,69 @@ public final class Renderer {
         // retired slot belongs to us. External commands use a fresh Frame
         // because its caller can hold the command buffer for an arbitrary time.
         let stream = frame.streams[key.id]
-        let bytes = data.packed.count * MemoryLayout<Float>.stride
-        let vertices: any MTLBuffer
-        if let stream, stream.vertices.length == bytes {
-            vertices = stream.vertices
-        } else {
-            guard let storage = device.makeBuffer(length: bytes, options: .storageModeShared) else {
-                throw RenderError.unsupported("Dynamic vertex storage", device: device.name)
+        let variable = previous.indexData?.count != data.indices.count
+        let changed = stream?.version != key.version
+        let vertices = try update(data.packed, reusing: stream?.vertices, changed: changed, variable: variable)
+
+        let indices: any MTLBuffer
+        let indexType: MTLIndexType
+        if let original = previous.indexData, !variable {
+            // A skinned model needs no extra capacity or per-slot indices.
+            // Changing the order alone replaces the immutable index buffer.
+            indices = data.indices == original ? previous.indices : try buffer(data.indices)
+            indexType = .uint32
+        } else if data.vertexCount <= Int(UInt16.max) + 1 {
+            // GeometryData validated every index against the vertex count.
+            // Fill the mapped storage directly, including four-byte alignment
+            // for a trailing odd index on backends that upload whole words.
+            indexType = .uint16
+            let count = data.indices.count
+            indices = try update(size: (count + count % 2) * 2, reusing: stream?.indices,
+                                 changed: changed, variable: true) { memory in
+                let output = memory.bindMemory(to: UInt16.self, capacity: count + count % 2)
+                for i in data.indices.indices { output[i] = UInt16(truncatingIfNeeded: data.indices[i]) }
+                if count % 2 == 1 { output[count] = 0 }
             }
-            vertices = storage
+        } else {
+            indexType = .uint32
+            indices = try update(data.indices, reusing: stream?.indices, changed: changed, variable: true)
+        }
+        frame.streams[key.id] = Stream(version: key.version, vertices: vertices, indices: variable ? indices : nil)
+        buffers[key.id] = Buffers(vertices: vertices, indices: indices, indexType: indexType,
+                                  indexData: variable ? nil : data.indices, immutableVersion: nil)
+    }
+
+    private func update<T>(_ values: [T], reusing storage: (any MTLBuffer)?,
+                           changed: Bool, variable: Bool) throws -> any MTLBuffer {
+        try values.withUnsafeBytes { source in
+            try update(size: source.count, reusing: storage, changed: changed, variable: variable) {
+                $0.copyMemory(from: source.baseAddress!, byteCount: source.count)
+            }
+        }
+    }
+
+    private func update(size: Int, reusing storage: (any MTLBuffer)?, changed: Bool,
+                        variable: Bool, write: (UnsafeMutableRawPointer) -> Void) throws -> any MTLBuffer {
+        let target: any MTLBuffer
+        if let storage, storage.length >= size, storage.length / 2 <= size {
+            target = storage
+            transientBytes += target.length
+            if !changed { return target }
+        } else {
+            // Reserve an extra sixteenth for a mesh with changing topology.
+            // Return excess memory after a drop to less than half capacity.
+            let extra = variable ? size / 64 * 4 : 0
+            let capacity = extra <= Int.max - size ? size + extra : size
+            guard let buffer = device.makeBuffer(length: capacity, options: .storageModeShared) else {
+                throw RenderError.unsupported("Dynamic geometry storage", device: device.name)
+            }
+            target = buffer
+            transientBytes += capacity
             transientAllocations += 1
         }
-        transientBytes += bytes
-        if stream?.version != key.version {
-            data.packed.withUnsafeBytes { source in
-                vertices.contents().copyMemory(from: source.baseAddress!, byteCount: bytes)
-            }
-            uploadedBytes += bytes
-            frame.streams[key.id] = Stream(version: key.version, vertices: vertices)
-        }
-
-        // Skin poses share immutable index arrays. Editing even one element
-        // creates a new index buffer without overwriting in-flight commands.
-        let indices = data.indices == previous.indexData ? previous.indices : try buffer(data.indices)
-        buffers[key.id] = Buffers(vertices: vertices, indices: indices,
-                                  indexData: data.indices, immutableVersion: nil)
+        write(target.contents())
+        uploadedBytes += size
+        return target
     }
 
     private func buffer<T>(_ values: [T]) throws -> any MTLBuffer {
