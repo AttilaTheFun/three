@@ -76,6 +76,9 @@ public class Material: Asset {
     public var alphaMode: AlphaMode = .opaque { didSet { changed() } }
     public var opacity: Float = 1 { didSet { changed() } }
     public var side: Side = .front { didSet { changed() } }
+    /// Override which faces cast shadows. By default, single-sided meshes
+    /// cast from the opposite side and double-sided meshes cast from both.
+    public var shadowSide: Side? { didSet { changed() } }
     public var depthWrite: Bool? { didSet { changed() } }
 
     public init(color: Vector3 = [1, 1, 1], map: Texture? = nil) {
@@ -103,6 +106,7 @@ public class Material: Asset {
         copy.alphaMode = alphaMode
         copy.opacity = opacity
         copy.side = side
+        copy.shadowSide = shadowSide
         copy.depthWrite = depthWrite
         return copy
     }
@@ -118,6 +122,10 @@ public final class MeshLambertMaterial: Material {}
 /// A scene node that draws a geometry with a material. Create a visible cube with Mesh(geometry:
 /// BoxGeometry(), material: MeshBasicMaterial()) and add it to a scene.
 public class Mesh: Object3D {
+    /// Include this opaque mesh in directional shadow maps.
+    public var castShadow = false
+    /// Apply directional shadows to this Lambert material's direct lighting.
+    public var receiveShadow = false
     public var geometry: Geometry
     public var material: Material
 

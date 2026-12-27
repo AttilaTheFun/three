@@ -1,5 +1,5 @@
 extension Renderer {
-    public nonisolated static let shader = """
+    private nonisolated static let sharedShader = """
     #include <metal_stdlib>
     using namespace metal;
 
@@ -21,15 +21,8 @@ extension Renderer {
         float4 eye;
         float4 properties;
         float4 emission;
-    };
-
-    struct Surface {
-        float4 position [[position]];
-        float2 uv;
-        float3 normal;
-        float4 color;
-        float2 uv1;
-        float3 view;
+        float4x4 shadowClip;
+        float4 shadowParams;
     };
 
     struct MeshVertex {
@@ -43,6 +36,109 @@ extension Renderer {
         float4 translation [[attribute(7)]];
         float4 tint [[attribute(8)]];
     };
+
+    struct Surface {
+        float4 position [[position]];
+        float2 uv;
+        float3 normal;
+        float4 color;
+        float2 uv1;
+        float3 view;
+    };
+
+    float encodeChannel(float value) {
+        if (value <= 0.0031308) { return value * 12.92; }
+        return 1.055 * pow(value, 0.416666667) - 0.055;
+    }
+
+    float3 encodeColor(float3 color, float manual) {
+        if (manual > 0.5) {
+            return float3(encodeChannel(color.r), encodeChannel(color.g), encodeChannel(color.b));
+        }
+        return color;
+    }
+
+    float3 aces(float3 c) {
+        float3 v = float3(dot(c, float3(0.59719, 0.35458, 0.04823)),
+                          dot(c, float3(0.07600, 0.90834, 0.01566)),
+                          dot(c, float3(0.02840, 0.13383, 0.83777))) / 0.6;
+        float3 a = v * (v + float3(0.0245786)) - float3(0.000090537);
+        float3 b = v * (0.983729 * v + float3(0.4329510)) + float3(0.238081);
+        float3 fit = a / b;
+        float3 outRGB = float3(dot(fit, float3(1.60475, -0.53108, -0.07367)),
+                               dot(fit, float3(-0.10208, 1.10813, -0.00605)),
+                               dot(fit, float3(-0.00327, -0.07276, 1.07602)));
+        return clamp(outRGB, float3(0.0), float3(1.0));
+    }
+
+    float4 displayColor(float4 base, float4 options, float tone) {
+        float4 color = base;
+        if (tone > 0.5) { color = float4(aces(color.rgb), color.a); }
+        return float4(encodeColor(color.rgb, options.z), mix(1.0, color.a, options.w));
+    }
+
+    float3 lambert(float3 n, float3 visibility, float3 ambient,
+                   float3 toA, float3 colorA, float3 toB, float3 colorB, float3 toC, float3 colorC) {
+        float3 irradiance = ambient + colorA * (max(dot(n, toA), 0.0) * visibility.x);
+        irradiance += colorB * (max(dot(n, toB), 0.0) * visibility.y);
+        irradiance += colorC * (max(dot(n, toC), 0.0) * visibility.z);
+        return irradiance;
+    }
+
+    """
+
+    // Keep depth texture and comparison sampler requirements out of the
+    // library compiled at renderer creation.
+    public nonisolated static let shadowShader = sharedShader + """
+
+    // Depth only. The color and shadow passes consume the same deformed
+    // vertex buffers and instance transforms for this frame.
+    struct DepthVertex {
+        float4 position [[position]];
+    };
+
+    vertex DepthVertex shadowVertex(MeshVertex input [[stage_in]], constant Draw &draw [[buffer(1)]]) {
+        float3 p = input.position;
+        float4 local = input.axisX * p.x + input.axisY * p.y + input.axisZ * p.z + input.translation;
+        DepthVertex result;
+        result.position = draw.shadowClip * (draw.model * local);
+        return result;
+    }
+
+    fragment float4 shadowLambertFragment(Surface input [[stage_in]], constant Draw &draw [[buffer(1)]],
+                                          texture2d<float> image [[texture(0)]], sampler linearSampler [[sampler(0)]],
+                                          bool facing [[front_facing]], depth2d<float> shadowMap [[texture(1)]]) {
+        constexpr sampler cmp(coord::normalized, address::clamp_to_edge, filter::linear, compare_func::less_equal);
+        float4 color = image.sample(linearSampler, input.uv) * draw.tint * input.color;
+        float3 n = normalize(input.normal);
+        if (!facing && draw.lightDirection.w > 0.5) { n = -n; }
+        float3 world = draw.eye.xyz - input.view + n * draw.shadowParams.y;
+        float4 projected = draw.shadowClip * float4(world, 1.0);
+        float2 uv = projected.xy * float2(0.5, -0.5) + float2(0.5);
+        float refDepth = projected.z + draw.shadowParams.x;
+        float d = draw.shadowParams.z;
+        float a = shadowMap.sample_compare(cmp, uv + float2(-d, -d), refDepth);
+        float b = shadowMap.sample_compare(cmp, uv + float2(d, -d), refDepth);
+        float c = shadowMap.sample_compare(cmp, uv + float2(-d, d), refDepth);
+        float e = shadowMap.sample_compare(cmp, uv + float2(d, d), refDepth);
+        float amount = (a + b + c + e) * 0.25;
+        if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0 ||
+            projected.z < 0.0 || projected.z > 1.0) {
+            amount = 1.0;
+        }
+        if (color.a < draw.options.y) { discard_fragment(); }
+        float light = draw.shadowParams.w;
+        float3 visibility = float3(light < 0.5 ? amount : 1.0,
+                                   abs(light - 1.0) < 0.5 ? amount : 1.0,
+                                   light > 1.5 ? amount : 1.0);
+        float3 energy = lambert(n, visibility, draw.ambient.rgb, draw.lightDirection.xyz, draw.lightColor.rgb,
+                                draw.direction2.xyz, draw.color2.rgb, draw.direction3.xyz, draw.color3.rgb);
+        return displayColor(float4(color.rgb * energy * 0.318309886, color.a), draw.options, draw.eye.w);
+    }
+
+    """
+
+    public nonisolated static let shader = sharedShader + """
 
     vertex Surface meshVertex(MeshVertex input [[stage_in]], constant Draw &draw [[buffer(1)]]) {
         float3 p = input.position;
@@ -67,11 +163,6 @@ extension Renderer {
         return result;
     }
 
-    float encodeChannel(float value) {
-        if (value <= 0.0031308) { return value * 12.92; }
-        return 1.055 * pow(value, 0.416666667) - 0.055;
-    }
-
     // Opaque, unlit meshes need only the clip position and base UV. Avoid
     // evaluating normal transforms or carrying unused attributes to the rasterizer.
     struct BasicSurface {
@@ -92,17 +183,10 @@ extension Renderer {
         return result;
     }
 
-    float3 displayColor(float3 color, float manual) {
-        if (manual > 0.5) {
-            return float3(encodeChannel(color.r), encodeChannel(color.g), encodeChannel(color.b));
-        }
-        return color;
-    }
-
     fragment float4 basicFragment(BasicSurface input [[stage_in]], constant Draw &draw [[buffer(1)]],
                                   texture2d<float> image [[texture(0)]], sampler linearSampler [[sampler(0)]]) {
         float3 color = image.sample(linearSampler, input.uv).rgb * draw.tint.rgb;
-        return float4(displayColor(color, draw.options.z), 1.0);
+        return float4(encodeColor(color, draw.options.z), 1.0);
     }
 
     // Map a world-space direction to a clamped texel in the 3 x 2 cube atlas.
@@ -123,19 +207,6 @@ extension Renderer {
         float extent = 256.0 * exp2(-lod);
         float2 within = clamp((coord * 0.5 + float2(0.5)) * extent, float2(0.5), float2(extent - 0.5));
         return (face * extent + within + float2(0.0, 1024.0 - 4.0 * extent)) / float2(768.0, 1008.0);
-    }
-
-    float3 aces(float3 c) {
-        float3 v = float3(dot(c, float3(0.59719, 0.35458, 0.04823)),
-                          dot(c, float3(0.07600, 0.90834, 0.01566)),
-                          dot(c, float3(0.02840, 0.13383, 0.83777))) / 0.6;
-        float3 a = v * (v + float3(0.0245786)) - float3(0.000090537);
-        float3 b = v * (0.983729 * v + float3(0.4329510)) + float3(0.238081);
-        float3 fit = a / b;
-        float3 outRGB = float3(dot(fit, float3(1.60475, -0.53108, -0.07367)),
-                               dot(fit, float3(-0.10208, 1.10813, -0.00605)),
-                               dot(fit, float3(-0.00327, -0.07276, 1.07602)));
-        return clamp(outRGB, float3(0.0), float3(1.0));
     }
 
     float3 scattering(float3 f0, float2 dfg) {
@@ -195,14 +266,13 @@ extension Renderer {
             color = float4(scattered + reflected + emission, color.a);
         } else if (draw.ambient.w > 0.5) {
             float3 unitNormal = normalize(input.normal);
-            float cosine = max(dot(unitNormal, draw.lightDirection.xyz), 0.0);
-            float3 irradiance = draw.ambient.rgb + draw.lightColor.rgb * cosine;
-            irradiance += draw.color2.rgb * max(dot(unitNormal, draw.direction2.xyz), 0.0);
-            irradiance += draw.color3.rgb * max(dot(unitNormal, draw.direction3.xyz), 0.0);
+            if (!facing && draw.lightDirection.w > 0.5) { unitNormal = -unitNormal; }
+            float3 irradiance = lambert(unitNormal, float3(1.0), draw.ambient.rgb,
+                                        draw.lightDirection.xyz, draw.lightColor.rgb, draw.direction2.xyz,
+                                        draw.color2.rgb, draw.direction3.xyz, draw.color3.rgb);
             color = float4(color.rgb * irradiance * 0.318309886, color.a);
         }
-        if (draw.eye.w > 0.5) { color = float4(aces(color.rgb), color.a); }
-        return float4(displayColor(color.rgb, draw.options.z), mix(1.0, color.a, draw.options.w));
+        return displayColor(color, draw.options, draw.eye.w);
     }
     """
 }
