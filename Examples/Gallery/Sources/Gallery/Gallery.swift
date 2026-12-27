@@ -32,6 +32,7 @@ final class GalleryScene {
     private var lighting: LightingDemo?
     private(set) var fox: FoxDemo?
     private(set) var scatter: ScatterDemo?
+    private(set) var marching: MarchingDemo?
     private(set) var bloom: BloomDemo?
     private var benchmarkFrame = 0
     private(set) var model: ModelDemo?
@@ -58,7 +59,10 @@ final class GalleryScene {
     var interactive: Bool { demo == "tokyo" && environment["ISO_THREE_TIME"] == nil }
     var showsControls: Bool { environment["ISO_THREE_POSTER"] != "1" }
     var showModel: Bool {
-        demo == "tokyo" || demo == "glb" || demo == "fox" || demo == "environment" || demo == "bloom" || demo == "scatter"
+        switch demo {
+        case "tokyo", "glb", "fox", "environment", "bloom", "scatter", "marching": true
+        default: false
+        }
     }
 
     func load(page: URL?, done: @escaping @MainActor () -> Void) {
@@ -69,7 +73,11 @@ final class GalleryScene {
         loading = true
         Task {
             do {
-                if demo == "scatter" {
+                if demo == "marching" {
+                    let demo = try await MarchingDemo(page: page)
+                    demo.paused = showsPicker
+                    marching = demo
+                } else if demo == "scatter" {
                     let demo = try await ScatterDemo(page: page)
                     if let count = environment["ISO_THREE_COUNT"].flatMap(Int.init),
                        (0...ScatterDemo.capacity).contains(count) { demo.count = count }
@@ -220,6 +228,13 @@ final class GalleryScene {
             guard probeReady else { return }
             #endif
             try probe.render(into: target)
+        }
+        else if let marching, let renderer {
+            let timing = environment["ISO_THREE_BENCHMARK"] == "1"
+            try marching.update(time: timing ? Double(benchmarkFrame) / 60 : time,
+                                fixed: timing || environment["ISO_THREE_TIME"] != nil, target: target, renderer: renderer)
+            guard try renderer.render(marching.scene, camera: marching.camera, into: target) else { return }
+            if timing { benchmarkFrame += 1 }
         }
         else if let scatter, let renderer {
             let timing = environment["ISO_THREE_BENCHMARK"] == "1"

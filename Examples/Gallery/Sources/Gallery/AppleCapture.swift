@@ -115,6 +115,7 @@ enum AppleCapture {
         try model?.prepare(renderer: renderer)
         let fox = demo == "fox" ? try await FoxDemo(page: nil, shadows: settings.shadows) : nil
         let environment = demo == "environment" ? try await EnvironmentDemo(page: nil) : nil
+        let marching = demo == "marching" ? try await MarchingDemo(page: nil) : nil
         let scatter = demo == "scatter" ? try await ScatterDemo(page: nil) : nil
         if let scatter, let count = settings.count { scatter.count = count }
         let bloom = demo == "bloom" ? try await BloomDemo(page: nil) : nil
@@ -134,6 +135,9 @@ enum AppleCapture {
             } else if let environment {
                 try environment.update(time: Double(time), target: target, renderer: renderer)
                 try renderer.encode(environment.scene, camera: environment.camera, into: target, commandBuffer: command)
+            } else if let marching {
+                try marching.update(time: Double(time), fixed: true, target: target, renderer: renderer)
+                try renderer.encode(marching.scene, camera: marching.camera, into: target, commandBuffer: command)
             } else if let scatter {
                 let output = try scatter.prepare(time: Double(time), fixed: true, target: target)
                 try renderer.encode(scatter.scene, camera: scatter.camera, into: output, commandBuffer: command)

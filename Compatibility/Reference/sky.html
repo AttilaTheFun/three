@@ -8,9 +8,13 @@ import * as T from "three";
 // This page is a reference tool. The app receives only the baked textures.
 const renderer = new T.WebGLRenderer();
 const studio = location.hash === "#studio", debug = location.hash === "#debug";
-const venice = location.hash === "#venice";
+const venice = location.hash === "#venice", castle = location.hash === "#castle";
 let environment;
-if (venice) {
+if (castle) {
+  const images = ["px","nx","py","ny","pz","nz"].map(face => "./castle/" + face + ".jpg");
+  environment = new T.Scene();
+  environment.background = await new T.CubeTextureLoader().loadAsync(images);
+} else if (venice) {
   const { HDRLoader } = await import("./loaders/HDRLoader.js");
   environment = await new HDRLoader().loadAsync("./venice_sunset_1k.hdr");
 } else if (studio) {
@@ -86,7 +90,7 @@ window.skyBytes = bytes.toBase64();
 const link = document.createElement("a");
 link.textContent = "Save the environment map";
 link.href = URL.createObjectURL(new Blob([bytes]));
-link.download = venice ? "Venice.png" : studio ? "Studio.png" : debug ? "DebugRoom.png" : background ? "Sky.png" : "Daylight.png";
+link.download = castle ? "Castle.png" : venice ? "Venice.png" : studio ? "Studio.png" : debug ? "DebugRoom.png" : background ? "Sky.png" : "Daylight.png";
 document.body.appendChild(link);
 document.body.style.backgroundColor = "#40709e";
 </script>

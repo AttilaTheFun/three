@@ -26,6 +26,8 @@ Switch to [Selective bloom](Fixtures/Bloom/README.md) with `ISO_THREE_DEMO=bloom
 
 Choose [Flower scatter](Fixtures/Scatter/README.md) to compare area and UV-weighted placement of 2,000 flowers on a torus knot.
 
+Explore [Marching cubes](Fixtures/MarchingCubes/README.md) to watch ten reflective blobs merge. Adjust the grid, threshold and walls while the surface animates.
+
 Set `ISO_THREE_DEMO=instances` to run [dynamic instancing](Fixtures/Instances/README.md) or `ISO_THREE_DEMO=lighting` for the orthographic transparency test.
 
 Set `ISO_THREE_DEMO=fox` for [Multiple animations](Fixtures/Fox/README.md). Watch three independently animated foxes or choose a clip to synchronize them.

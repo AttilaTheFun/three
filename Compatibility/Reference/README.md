@@ -26,3 +26,9 @@ Serve `sky.html` alongside the pinned WebGL modules and a copy of `examples/jsm/
 Open `sky.html#studio` and save `Studio.png`, then open `sky.html#debug` in a fresh tab and save `DebugRoom.png`. The baker exports six levels of prefiltered radiance as two stacked byte planes. Both rooms are generated from the MIT-licensed three.js r188 scene descriptions. The Swift renderer also accepts the existing daylight sky in the same format.
 
 For the default panorama, also copy `examples/jsm/loaders/HDRLoader.js` to `loaders/` and save Greg Zaal's [Venice Sunset, 1K HDR](https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/venice_sunset_1k.hdr) beside `sky.html`. The same checksum manifest covers these files. Open `sky.html#venice` and save the result as `Venice.png`. The gallery uses this [CC0 panorama](https://polyhaven.com/a/venice_sunset) in place of the Pisa cube from the original example. The app does no runtime conversion or prefiltering.
+
+## Swedish royal castle
+
+The Marching Cubes example uses Emil Persson’s [Swedish royal castle](https://www.humus.name/index.php?page=Textures&start=120) under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). From the pinned three.js checkout copy the six JPEGs under `examples/textures/cube/SwedishRoyalCastle/` into `castle/` next to `sky.html`. The names are px, nx, py, ny, pz and nz with the .jpg extension.
+
+Serve the same modules as for the daylight bake. Open `sky.html#castle` and save the prefiltered map as `Examples/Gallery/Sources/Gallery/Assets/Castle.png`. The exporter renders the original 512-pixel cube faces as the scene background. PMREMGenerator filters them at 256 pixels per face to match Three's existing atlas size. The exporter stores the high and low bytes of each half-float channel in separate planes. As with the other maps, different WebGL drivers can give slightly different values.
