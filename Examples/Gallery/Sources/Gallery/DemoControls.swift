@@ -27,8 +27,8 @@ extension View {
                 scene.fox?.orbit([Float(d.width), Float(d.height)], ended: true)
                 scene.environmentDemo?.orbit([Float(d.width), Float(d.height)], ended: true)
                 scene.bloom?.orbit([Float(d.width), Float(d.height)], ended: true)
-                // The DOM host supplies translation only. A zero size selects
-                // the center ray, as does releasing an orbit on Apple.
+                // A tap needs the whole surface size to map into clip space.
+                // Without that size, use the center ray as for an orbit.
                 if abs(d.width) < 3, abs(d.height) < 3, size.width > 0, size.height > 0 {
                     let x = Float(value.location.x / size.width)
                     let y = Float(value.location.y / size.height)
