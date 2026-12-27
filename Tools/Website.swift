@@ -43,29 +43,6 @@ for (path, title) in pages {
         .replacingOccurrences(of: "PREFETCH", with: prefetch)
         .write(to: directory.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
 }
-// Excerpts come from the same Swift files that were just compiled into the gallery.
-let sources = URL(fileURLWithPath: "Examples/Gallery/Sources/Gallery")
-for (name, demo, start, end) in [
-    ("CubeDemo", "CubeDemo", "import Three", "    ///"),
-    ("scenes", "CubeDemo", "    let scene =", "    func update"),
-    ("materials", "LightingDemo", "        let box =", "        func layer"),
-    ("instancing", "InstancesDemo", "        let material =", "        var seed:"),
-    ("models", "ModelDemo", "        let data = try await GalleryAssets.load", "        if tokyo {"),
-    ("rendering", "CubeDemo", "    func draw", "    ///"),
-] {
-    let source = try String(contentsOf: sources.appendingPathComponent(demo + ".swift"), encoding: .utf8)
-    guard let from = source.range(of: start), let to = source.range(of: end, range: from.upperBound..<source.endIndex) else {
-        fatalError("Missing website example in " + demo)
-    }
-    var example = String(source[from.lowerBound..<to.lowerBound])
-    if name == "CubeDemo" {
-        example = example.trimmingCharacters(in: .newlines) + "\n}"
-    } else {
-        let indent = start.prefix { $0 == " " }.count
-        example = example.split(separator: "\n").map { String($0.dropFirst(indent)) }.joined(separator: "\n")
-    }
-    try example.write(to: site.appendingPathComponent(name + ".txt"), atomically: true, encoding: .utf8)
-}
 try files.copyItem(at: URL(fileURLWithPath: ".github/icon.png"), to: site.appendingPathComponent("icon.png"))
 try files.copyItem(at: poster, to: site.appendingPathComponent("tokyo.png"))
 try files.copyItem(at: app.resolvingSymlinksInPath(), to: site.appendingPathComponent("app"))
@@ -85,6 +62,20 @@ render.arguments = ["bazel", "run", "-c", "opt", "//Site:prerender", "--", site.
 try render.run()
 render.waitUntilExit()
 guard render.terminationStatus == 0 else { exit(1) }
+
+// Highlighting can split a phrase across spans. Check the visible source
+// text in the generated pages before any browser fetch can fill it in.
+for (path, title) in pages {
+    let file = site.appendingPathComponent(path).appendingPathComponent("index.html")
+    let html = try String(contentsOf: file, encoding: .utf8)
+    let text = html.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+    guard !text.contains("Loading Swift") else { fatalError("Unresolved Swift excerpt on \(title)") }
+    if path == "quick-start" || path == "documentation" {
+        guard text.contains("let scene = Scene()"), text.contains("scene.add(cube)") else {
+            fatalError("Missing prerendered Swift on \(title)")
+        }
+    }
+}
 
 let home = try String(contentsOf: site.appendingPathComponent("index.html"), encoding: .utf8)
 for platform in ["ios.ipa", "macos.dmg"] {

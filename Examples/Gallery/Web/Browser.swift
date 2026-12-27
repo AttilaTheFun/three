@@ -4,25 +4,25 @@ import SwiftUI
 import Three
 
 private struct Guide {
-    let id, title, text: String
+    let id, title, source, text: String
     let symbols: [String]
     let example: String
 }
 
 private let guides = [
-    Guide(id: "scenes", title: "Scenes and cameras",
+    Guide(id: "scenes", title: "Scenes and cameras", source: Excerpts.scenes,
           text: "A Scene is the root of your object hierarchy. Add meshes, groups and lights to it. A PerspectiveCamera uses a vertical field of view in degrees. With an OrthographicCamera, moving the camera farther away keeps objects the same size.",
           symbols: ["Scene", "Object3D", "PerspectiveCamera", "OrthographicCamera"], example: "cube"),
-    Guide(id: "materials", title: "Geometry and materials",
+    Guide(id: "materials", title: "Geometry and materials", source: Excerpts.materials,
           text: "Geometry supplies vertices and indices. MeshBasicMaterial shows a color or texture without lighting. MeshLambertMaterial responds to ambient and directional lights.",
           symbols: ["Geometry", "BoxGeometry", "Mesh", "MeshBasicMaterial", "MeshLambertMaterial"], example: "lighting"),
-    Guide(id: "instancing", title: "Instancing",
+    Guide(id: "instancing", title: "Instancing", source: Excerpts.instancing,
           text: "Share geometry and a material across thousands of copies. This excerpt creates the mesh and positions its lights. Use setMatrixAt and setColorAt to update individual boxes.",
           symbols: ["InstancedMesh", "Matrix4", "DirectionalLight"], example: "instances"),
-    Guide(id: "models", title: "Models and animation",
+    Guide(id: "models", title: "Models and animation", source: Excerpts.models,
           text: "Load a binary glTF model with embedded textures, then sample a linear animation clip with AnimationMixer. Littlest Tokyo uses a prefiltered environment for lighting.",
           symbols: ["GLTFLoader", "GLTF", "AnimationMixer", "AnimationClip"], example: "tokyo"),
-    Guide(id: "rendering", title: "Rendering with Metal",
+    Guide(id: "rendering", title: "Rendering with Metal", source: Excerpts.rendering,
           text: "Create one Renderer for your Metal device. Pass a RenderTarget for each frame. With ThreeIsomer, initialize the target from the MetalView frame. For an image without a window, use an offscreen target.",
           symbols: ["Renderer", "RenderTarget", "RenderError"], example: "cube"),
 ]
@@ -138,7 +138,7 @@ struct BrowserPage: View {
         VStack(alignment: .leading, spacing: 19) {
             title(section.title)
             Text(section.text)
-            Source(url: site.url(section.id + ".txt")).id(section.id)
+            Code(text: SwiftHighlighter.text(section.source, dark: scheme == .dark))
             if section.id == "rendering" {
                 Text("This site uses Isomer’s DOM renderer for text and controls. Each live scene draws inside a MetalView. Isomer translates the Metal calls and shaders for WebGPU.")
                 link("Explore Isomer ↗", "https://attilathefun.github.io/isomer/")
@@ -164,7 +164,7 @@ struct BrowserPage: View {
                 .font(.system(size: 14, design: .monospaced)).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(15).frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Color.gray.opacity(0.13)))
+                .background(RoundedRectangle(cornerRadius: 12).fill(Code.panelColor(scheme)))
             if let comment = symbol.documentation { Text(comment).textSelection(.enabled) }
         }
     }

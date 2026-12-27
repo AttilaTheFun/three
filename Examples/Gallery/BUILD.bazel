@@ -11,6 +11,7 @@ swift_library(
     name = "Gallery",
     srcs = glob(["Sources/Gallery/*.swift"]) + select({
         "@platforms//os:wasi": [
+            ":excerpts",
             "Web/Browser.swift",
             "Web/Reference.swift",
             "@isomer//shared/swift_highlighter:srcs",
@@ -34,6 +35,25 @@ swift_library(
         "@platforms//os:macos": ["@swiftpkg_shireworks_kit//:ShireworksKit"],
         "//conditions:default": [],
     }),
+)
+
+swift_binary(
+    name = "extract_examples",
+    srcs = ["Web/Excerpts/main.swift"],
+    features = ["swift.enable_v6"],
+)
+
+genrule(
+    name = "excerpts",
+    srcs = [
+        "Sources/Gallery/CubeDemo.swift",
+        "Sources/Gallery/InstancesDemo.swift",
+        "Sources/Gallery/LightingDemo.swift",
+        "Sources/Gallery/ModelDemo.swift",
+    ],
+    outs = ["Excerpts.swift"],
+    cmd = "$(execpath :extract_examples) $@ $(SRCS)",
+    tools = [":extract_examples"],
 )
 
 swift_binary(

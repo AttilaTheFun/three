@@ -49,7 +49,7 @@ private struct SitePage: View {
 
     private var dark: Bool { scheme == .dark }
     private var ink: Color { dark ? .white : Color(red: 0.10, green: 0.10, blue: 0.15) }
-    private var accent: Color { dark ? Color(red: 1, green: 0.55, blue: 0.42) : Color(red: 0.73, green: 0.20, blue: 0.10) }
+    private var accent: Color { dark ? Color(red: 1, green: 0.55, blue: 0.42) : Color(red: 0.62, green: 0.16, blue: 0.08) }
     private var paper: Color {
         dark ? Color(red: 0.09, green: 0.095, blue: 0.13) : Color(red: 0.89, green: 0.87, blue: 0.88)
     }
@@ -193,10 +193,10 @@ private struct SitePage: View {
         VStack(alignment: .leading, spacing: 22) {
             heading("Quick Start", size: 40, level: .h1)
             Text("Add Three to your app in Xcode with File → Add Package Dependencies. Use the repository URL below and select the Three library.")
-            Code(text: Text(verbatim: repository + ".git"))
+            Code(text: Text(verbatim: repository + ".git"), size: width < 400 ? 12 : 14)
             heading("Draw a textured cube")
             Text("Create the scene once. Place the camera two units in front of the cube, then update its aspect ratio and the cube’s rotation each frame.")
-            Source(url: site.url("CubeDemo.txt"))
+            Code(text: SwiftHighlighter.text(Excerpts.cube, dark: dark))
             Text("Pass a texture to CubeDemo and call draw from your render loop. With Isomer’s MetalView, add the ThreeIsomer library and use try RenderTarget(frame: frame) for each frame.")
             link("Explore Isomer’s SwiftUI and Metal APIs ↗", "https://attilathefun.github.io/isomer/")
             link("Open the cube →", "app/?ISO_THREE_DEMO=cube", size: 16)
@@ -209,27 +209,21 @@ private struct SitePage: View {
 
 struct Code: View {
     let text: Text
+    var size: CGFloat = 14
+    @Environment(\.colorScheme) private var scheme
+
+    // The Storybook highlighter's comment colors need more contrast than
+    // a gray overlay on the page provides, especially in dark mode.
+    static func panelColor(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? .black : Color(red: 0.975, green: 0.97, blue: 0.98)
+    }
+
     var body: some View {
         ScrollView(.horizontal) {
-            text.font(.system(size: 14, design: .monospaced))
+            text.font(.system(size: size, design: .monospaced))
                 .textSelection(.enabled).fixedSize().padding(18)
         }
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color.gray.opacity(0.13)))
-    }
-}
-
-struct Source: View {
-    let url: URL
-    @Environment(\.colorScheme) private var scheme
-    @State private var contents = "Loading Swift…"
-
-    var body: some View {
-        Code(text: SwiftHighlighter.text(contents, dark: scheme == .dark)).task(id: url) {
-            do {
-                let (data, _) = try await URLSession.shared.data(from: url)
-                if !Task.isCancelled { contents = String(decoding: data, as: UTF8.self) }
-            } catch { if !Task.isCancelled { contents = "Couldn’t load the Swift example." } }
-        }
+        .background(RoundedRectangle(cornerRadius: 14).fill(Self.panelColor(scheme)))
     }
 }
 
