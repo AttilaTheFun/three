@@ -16,4 +16,6 @@ The daylight environment was baked from the Three.js r188 Sky at the example's s
 
 # HDR environments
 
-The studio and color room use prefiltered lighting generated from [RoomEnvironment](https://github.com/mrdoob/three.js/blob/ef8cc6431ec0caea30aa9326dcf5d55d83f77391/examples/jsm/environments/RoomEnvironment.js) and [DebugEnvironment](https://github.com/mrdoob/three.js/blob/ef8cc6431ec0caea30aa9326dcf5d55d83f77391/examples/jsm/environments/DebugEnvironment.js) from three.js r188. See the three.js MIT license in Notices.txt. Studio lighting follows the model-viewer reference room.
+[Venice Sunset](https://polyhaven.com/a/venice_sunset) by Greg Zaal, via Poly Haven, is released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). We converted the 1K HDR panorama to a prefiltered cube map with three.js r188.
+
+The studio and test room use prefiltered lighting generated from [RoomEnvironment](https://github.com/mrdoob/three.js/blob/ef8cc6431ec0caea30aa9326dcf5d55d83f77391/examples/jsm/environments/RoomEnvironment.js) and [DebugEnvironment](https://github.com/mrdoob/three.js/blob/ef8cc6431ec0caea30aa9326dcf5d55d83f77391/examples/jsm/environments/DebugEnvironment.js) from three.js r188. See the three.js MIT license in Notices.txt. Studio lighting follows the model-viewer reference room.

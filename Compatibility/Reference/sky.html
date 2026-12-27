@@ -8,8 +8,12 @@ import * as T from "three";
 // This page is a reference tool. The app receives only the baked textures.
 const renderer = new T.WebGLRenderer();
 const studio = location.hash === "#studio", debug = location.hash === "#debug";
+const venice = location.hash === "#venice";
 let environment;
-if (studio) {
+if (venice) {
+  const { HDRLoader } = await import("./loaders/HDRLoader.js");
+  environment = await new HDRLoader().loadAsync("./venice_sunset_1k.hdr");
+} else if (studio) {
   const { RoomEnvironment } = await import("./environments/RoomEnvironment.js");
   environment = new RoomEnvironment();
 } else if (debug) {
@@ -30,6 +34,7 @@ const background = location.hash === "#background";
 const resolution = background ? 1024 : 256;
 const target = background
   ? new T.WebGLCubeRenderTarget(resolution, {type:T.HalfFloatType})
+  : venice ? new T.PMREMGenerator(renderer).fromEquirectangular(environment)
   : new T.PMREMGenerator(renderer).fromScene(environment);
 if (background) new T.CubeCamera(1, 20000, target).update(renderer, environment);
 const gl = renderer.getContext();
@@ -81,7 +86,7 @@ window.skyBytes = bytes.toBase64();
 const link = document.createElement("a");
 link.textContent = "Save the environment map";
 link.href = URL.createObjectURL(new Blob([bytes]));
-link.download = studio ? "Studio.png" : debug ? "DebugRoom.png" : background ? "Sky.png" : "Daylight.png";
+link.download = venice ? "Venice.png" : studio ? "Studio.png" : debug ? "DebugRoom.png" : background ? "Sky.png" : "Daylight.png";
 document.body.appendChild(link);
 document.body.style.backgroundColor = "#40709e";
 </script>
