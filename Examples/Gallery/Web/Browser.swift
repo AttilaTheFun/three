@@ -212,7 +212,7 @@ struct BrowserPage: View {
                 ExampleSurface(id: example.id, page: site.url("app/"))
                     .frame(width: side, height: side).cornerRadius(18)
             }
-            if compact && ["tokyo", "terrain", "attractors"].contains(example.id) {
+            if compact && (example.id == "tokyo" || Example.usesInteractiveSurface(example.id)) {
                 Text("Drag the center to orbit. Swipe along either edge to scroll.")
                     .font(.system(size: 14)).foregroundColor(ink.opacity(0.75))
             }
@@ -302,7 +302,7 @@ private struct ExampleSurface: View {
                     try? await Task.sleep(nanoseconds: 5_000_000_000)
                     if !Task.isCancelled && !drewFrame { waiting = true }
                 }
-                if id == "attractors" || id == "terrain" || id == "fox" {
+                if Example.usesInteractiveSurface(id) {
                     InteractiveDemo(scene: scene, surface: surface, inline: true)
                 } else {
                     surface

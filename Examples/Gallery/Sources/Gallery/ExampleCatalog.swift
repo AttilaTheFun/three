@@ -3,6 +3,13 @@ import SwiftUI
 /// Stable IDs double as ISO_THREE_DEMO values and website URL fragments.
 struct Example: Identifiable, Sendable {
     let id, title, detail, source, symbol: String
+
+    static func usesInteractiveSurface(_ id: String) -> Bool {
+        switch id {
+        case "terrain", "attractors", "fox": true
+        default: false
+        }
+    }
 }
 
 let examples = [

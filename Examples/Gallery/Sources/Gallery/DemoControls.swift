@@ -104,11 +104,25 @@ struct InteractiveDemo<Surface: View>: View {
     }
 }
 
-private struct ParticleControls: View {
-    let scene: GalleryScene
+/// Follow changes to the accessibility preference until the visitor
+/// explicitly starts or pauses the animation.
+struct PlaybackButton: View {
+    let setPaused: (Bool) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pauseOverride: Bool?
     private var paused: Bool { pauseOverride ?? reduceMotion }
+
+    var body: some View {
+        galleryControl(paused ? "play.fill" : "pause.fill", paused ? "Play" : "Pause") {
+            pauseOverride = !paused
+        }
+        .onAppear { setPaused(paused) }
+        .onChange(of: paused) { _, value in setPaused(value) }
+    }
+}
+
+private struct ParticleControls: View {
+    let scene: GalleryScene
     @State private var spin: Float = 2.75
 
     private func changeSpin(_ delta: Float) {
@@ -122,16 +136,12 @@ private struct ParticleControls: View {
             galleryControl("minus", "Decrease spin") { changeSpin(-0.25) }
             Text("Spin " + String(spin)).font(.system(size: 14, weight: .semibold))
             galleryControl("plus", "Increase spin") { changeSpin(0.25) }
-            galleryControl(paused ? "play.fill" : "pause.fill", paused ? "Play" : "Pause") {
-                pauseOverride = !paused
-            }
+            PlaybackButton { scene.particlesPaused = $0 }
         }
         .foregroundColor(.white)
         .padding(6)
         .background(RoundedRectangle(cornerRadius: 20).fill(Color(red: 0.10, green: 0.10, blue: 0.14).opacity(0.94)))
         .padding(.bottom, 16)
-        .onAppear { scene.particlesPaused = paused }
-        .onChange(of: paused) { _, value in scene.particlesPaused = value }
     }
 }
 
@@ -154,7 +164,6 @@ private struct TerrainControls: View {
 private struct FoxControls: View {
     let demo: FoxDemo
     @State private var selected: Int?
-    @State private var paused = false
 
     private func mode(_ title: String, _ index: Int?) -> some View {
         Button(action: {
@@ -180,10 +189,7 @@ private struct FoxControls: View {
                 ForEach(demo.clips.indices, id: \.self) { index in
                     mode(demo.clips[index], index)
                 }
-                galleryControl(paused ? "play.fill" : "pause.fill", paused ? "Play" : "Pause") {
-                    paused.toggle()
-                    demo.paused = paused
-                }
+                PlaybackButton { demo.paused = $0 }
                 galleryControl("arrow.counterclockwise", "Reset view") { demo.reset() }
             }
             Link("Fox · PixelMannen & tomkranis · Credits ↗",

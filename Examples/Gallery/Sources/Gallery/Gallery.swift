@@ -65,8 +65,10 @@ final class GalleryScene {
             do {
                 if demo == "fox" {
                     fox = try await FoxDemo(page: page, shadows: environment["ISO_THREE_SHADOWS"] != "0")
+                    fox?.paused = showsPicker
+                } else {
+                    model = try await ModelDemo(page: page, tokyo: demo == "tokyo")
                 }
-                else { model = try await ModelDemo(page: page, tokyo: demo == "tokyo") }
             }
             catch { loadError = error }
             done()
@@ -201,9 +203,8 @@ final class GalleryScene {
             // regardless of load time, display refresh rate or skipped frames.
             let fixed = environment["ISO_THREE_BENCHMARK"] == "1"
             try fox.update(time: fixed ? Double(benchmarkFrame) / 60 : time, target: target)
-            if try renderer.render(fox.scene, camera: fox.camera, into: target), fixed {
-                benchmarkFrame += 1
-            }
+            guard try renderer.render(fox.scene, camera: fox.camera, into: target) else { return }
+            if fixed { benchmarkFrame += 1 }
         }
         else if let model, let renderer {
             guard try model.draw(time: time, target: target, renderer: renderer, interactive: interactive) else { return }
@@ -331,7 +332,7 @@ struct GalleryView: View {
                     Color(red: 0.88, green: 0.91, blue: 0.92).ignoresSafeArea()
                     ProgressView("Loading scene…")
                 }
-            } else if scene.demo == "attractors" || scene.demo == "terrain" || scene.demo == "fox" {
+            } else if Example.usesInteractiveSurface(scene.demo) {
                 InteractiveDemo(scene: scene, surface: surface)
             } else if scene.interactive {
                 surface.cameraControls(for: scene)
