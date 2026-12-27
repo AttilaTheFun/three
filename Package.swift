@@ -17,7 +17,7 @@ let package = Package(
 #if os(macOS)
 package.dependencies = [
     .package(url: "https://github.com/AttilaTheFun/isomer.git",
-             exact: "0.82.1"),
+             exact: "0.83.1"),
 ]
 package.products = [
     .library(name: "Three", targets: ["Three"]),

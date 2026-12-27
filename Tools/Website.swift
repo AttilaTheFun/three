@@ -44,7 +44,16 @@ for (path, title) in pages {
         .write(to: directory.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
 }
 try files.copyItem(at: URL(fileURLWithPath: ".github/icon.png"), to: site.appendingPathComponent("icon.png"))
-try files.copyItem(at: poster, to: site.appendingPathComponent("tokyo.png"))
+// Keep the full PNG capture for proofing. Preserve the alpha channel so
+// one still works over both page backgrounds. WebCapture checks both.
+let picture = site.appendingPathComponent("tokyo.webp")
+let encode = Process()
+encode.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+encode.arguments = ["convert", poster.path, "-strip", "-quality", "85",
+                    "-define", "webp:alpha-quality=100", "-define", "webp:method=6", picture.path]
+try encode.run()
+encode.waitUntilExit()
+guard encode.terminationStatus == 0 else { exit(1) }
 try files.copyItem(at: app.resolvingSymlinksInPath(), to: site.appendingPathComponent("app"))
 for name in ["app/index.html", "app/app.wasm", "app/assets/Tokyo.glb", "app/assets/Daylight.png",
              "app/assets/reference.json", "app/assets/Sky.png", "app/assets/Credits.md", "app/runtime/boot.js"] {

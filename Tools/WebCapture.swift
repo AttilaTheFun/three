@@ -275,7 +275,7 @@ func checkAccessibility(root: String, url: String) throws {
     }
     for prebuilt in [true, false] {
         _ = try command("Emulation.setScriptExecutionDisabled", ["value": prebuilt])
-        let widths = prebuilt ? [320, 390, 700, 1300] : [1300, 390]
+        let widths = prebuilt ? [320, 390, 700, 886, 887, 1300, 1512] : [1300, 390]
         for width in widths {
             let compact = width < 700
             _ = try command("Emulation.setDeviceMetricsOverride", [
@@ -288,9 +288,11 @@ func checkAccessibility(root: String, url: String) throws {
                 if prebuilt {
                     // An accessible link may still be beyond the edge of the prerendered page.
                     let issue = try request(root + "/execute/sync", ["script": """
-                        const root = [...document.querySelectorAll('div[data-iso-prebuilt]')]
-                            .find(el => el.getBoundingClientRect().width > 0);
-                        if (!root || innerWidth !== arguments[0]) return "Unexpected viewport";
+                        const visible = [...document.querySelectorAll('div[data-iso-prebuilt]')]
+                            .filter(el => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0);
+                        if (visible.length !== 1) return "Expected one visible layout, found " + visible.length;
+                        const root = visible[0];
+                        if (innerWidth !== arguments[0]) return "Unexpected viewport";
                         const links = [...root.querySelectorAll('a')].filter(el => el.getBoundingClientRect().width > 0);
                         for (const name of ["Quick Start", "Documentation", "Examples", "GitHub"]) {
                             const tab = links.find(el => el.innerText.trim() === name);
@@ -398,6 +400,43 @@ func checkSite(root: String, url: String, output: String) throws {
     }
 
     try checkAccessibility(root: root, url: url)
+    // Compare the prerendered scene with the first pose at a desktop width.
+    // Reduce Motion keeps the live tram at time zero.
+    try command("Emulation.setDeviceMetricsOverride", [
+        "width": 1280, "height": 960, "deviceScaleFactor": 1, "mobile": false,
+    ])
+    for scheme in ["light", "dark"] {
+        try command("Emulation.setEmulatedMedia", ["features": [
+            ["name": "prefers-color-scheme", "value": scheme],
+            ["name": "prefers-reduced-motion", "value": "reduce"],
+        ]])
+        try command("Emulation.setScriptExecutionDisabled", ["value": true])
+        _ = try request(root + "/url", ["url": url])
+        let still = try screenshot("poster-" + scheme)
+        try command("Emulation.setScriptExecutionDisabled", ["value": false])
+        try visit("", expecting: ["Play\n", "Reset"])
+        let rect = try request(root + "/execute/sync", ["script": """
+            const box = [...document.querySelectorAll('canvas')].find(c =>
+                c.id !== 'canvas' && c.getBoundingClientRect().width > 600)?.getBoundingClientRect();
+            return box ? [box.left, box.top, box.right, box.bottom].map(Math.round) : [];
+            """, "args": []])
+        let live = try screenshot("initial-" + scheme)
+        guard let box = rect as? [Int], box.count == 4, box[0] >= 0, box[1] >= 0,
+              box[2] <= 1280, box[3] <= 960, box[2] - box[0] > 600, box[3] - box[1] > 600,
+              still.count == 1280 * 960 * 3, live.count == still.count else {
+            throw CaptureError.invalidResponse("Initial Tokyo geometry in " + scheme)
+        }
+        var difference = 0
+        for y in box[1]..<box[3] {
+            for i in (1280 * y + box[0]) * 3..<(1280 * y + box[2]) * 3 {
+                difference += abs(Int(still[i]) - Int(live[i]))
+            }
+        }
+        // The browser downsamples a PNG while the live renderer uses MSAA.
+        let mean = Double(difference) / Double((box[2] - box[0]) * (box[3] - box[1]) * 3)
+        print("Tokyo poster vs initial frame", scheme, "mean absolute channel difference", mean)
+        guard mean < 10 else { throw CaptureError.invalidResponse("Initial Tokyo pose in " + scheme) }
+    }
     for (name, width, height) in [("desktop", 1300, 960), ("phone", 390, 844)] {
         try command("Emulation.setDeviceMetricsOverride", [
             "width": width, "height": height, "deviceScaleFactor": 1, "mobile": name == "phone",
@@ -580,7 +619,7 @@ func checkSite(root: String, url: String, output: String) throws {
     ])
     try visit("", expecting: ["Live view unavailable", "Glen Fox", "Quick Start"])
     let fallback = try request(root + "/execute/sync", ["script": """
-        const poster = [...document.images].find(image => image.src.endsWith('/tokyo.png'));
+        const poster = [...document.images].find(image => image.src.endsWith('/tokyo.webp'));
         return !navigator.gpu && poster?.naturalWidth > 0 && poster.getBoundingClientRect().width > 0
             && !!document.querySelector('h1') && !document.body.innerText.includes('Loading scene');
         """, "args": []])
@@ -700,6 +739,38 @@ func measureStartup(root: String, url: String, output: String) throws {
     }
 }
 
+// The WebGPU canvas is opaque. Recover the coverage of the same fixed
+// pose over black and white so glass and edges work on either page color.
+func capturePoster(url: String, output: String) throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    func pixels(_ matte: String) throws -> [UInt8] {
+        let path = folder.appendingPathComponent(matte + ".png").path
+        try capture(url: url + "?ISO_THREE_PROOF=1&ISO_THREE_POSTER=1&ISO_THREE_MATTE=" + matte, output: path)
+        return try Array(run("/usr/bin/convert", [path, "-alpha", "off", "-depth", "8", "rgb:-"]))
+    }
+    let black = try pixels("black"), white = try pixels("white")
+    var rgba = [UInt8]()
+    rgba.reserveCapacity(1200 * 1200 * 4)
+    for i in stride(from: 0, to: black.count, by: 3) {
+        // The backdrop's contribution is (1 - alpha) in every channel.
+        let delta = Int(white[i]) - Int(black[i])
+        guard (0...255).contains(delta),
+              abs(Int(white[i + 1]) - Int(black[i + 1]) - delta) <= 2,
+              abs(Int(white[i + 2]) - Int(black[i + 2]) - delta) <= 2
+        else { throw CaptureError.invalidResponse("Poster poses differ at pixel \(i / 3)") }
+        let alpha = 255 - delta
+        for c in i..<(i + 3) {
+            rgba.append(UInt8(clamping: (Int(black[c]) * 255 + alpha / 2) / max(1, alpha)))
+        }
+        rgba.append(UInt8(alpha))
+    }
+    let raw = folder.appendingPathComponent("poster.rgba")
+    try Data(rgba).write(to: raw)
+    _ = try run("/usr/bin/convert", ["-size", "1200x1200", "-depth", "8", "rgba:" + raw.path, "-strip", output])
+}
+
 func capture(url: String, output: String, reference: String? = nil, center: [UInt8] = [],
              site: Bool = false, startup: Bool = false) throws {
     let poster = url.contains("ISO_THREE_POSTER")
@@ -790,7 +861,8 @@ func capture(url: String, output: String, reference: String? = nil, center: [UIn
         print("Clear \(clear), near \(near), far \(far)")
         if poster {
             let middle = pixel(size / 2, size / 2)
-            if clear[0] > 180 && clear[0] < 250 && middle != clear && middle[0] < 160 { return }
+            let matte: UInt8 = url.hasSuffix("=white") ? 255 : 0
+            if clear == [matte, matte, matte] && middle != clear && middle[0] < 160 { return }
         } else if tokyoProof {
             let dom = try request(root + "/execute/sync", ["script": "return document.body.innerText", "args": []])
             if let labels = dom as? String, labels.contains("Glen Fox"),
@@ -898,7 +970,7 @@ func checkGallery() throws {
         if !server.isRunning { throw CaptureError.process("Gallery server") }
         if (try? run("/usr/bin/curl", ["-fsI", url + "index.html"])) != nil {
             if ProcessInfo.processInfo.environment["THREE_POSTER"] != nil {
-                try capture(url: url + "?ISO_THREE_PROOF=1&ISO_THREE_POSTER=1", output: CommandLine.arguments[3])
+                try capturePoster(url: url, output: CommandLine.arguments[3])
                 return
             }
             if ProcessInfo.processInfo.environment["THREE_INTERACT"] != nil {

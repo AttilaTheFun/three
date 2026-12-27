@@ -50,9 +50,7 @@ private struct SitePage: View {
     private var dark: Bool { scheme == .dark }
     private var ink: Color { dark ? .white : Color(red: 0.10, green: 0.10, blue: 0.15) }
     private var accent: Color { dark ? Color(red: 1, green: 0.55, blue: 0.42) : Color(red: 0.62, green: 0.16, blue: 0.08) }
-    private var paper: Color {
-        dark ? Color(red: 0.09, green: 0.095, blue: 0.13) : Color(red: 0.89, green: 0.87, blue: 0.88)
-    }
+    private var paper: Color { Color.sitePaper(dark: dark) }
 
     private var line: some View { Rectangle().fill(ink.opacity(0.17)).frame(height: 1) }
 
@@ -249,6 +247,17 @@ struct Code: View {
     }
 }
 
+private extension Color {
+    static func sitePaper(dark: Bool) -> Color {
+        let rgb = siteBackground(dark: dark)
+        return Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
+    }
+}
+
+private func siteBackground(dark: Bool) -> MTLClearColor {
+    dark ? MTLClearColorMake(0.09, 0.095, 0.13, 1) : MTLClearColorMake(0.89, 0.87, 0.88, 1)
+}
+
 struct TokyoPreview: View {
     let site: Address
     let side: CGFloat
@@ -263,6 +272,7 @@ struct TokyoPreview: View {
     @State private var renderer: Renderer?
     @State private var color: (any MTLTexture)?
     @State private var drewFrame = false
+    @State private var firstFramePending = false
     @State private var waitingForGPU = false
     @State private var pauseOverride: Bool?
     @State private var failure: String?
@@ -302,13 +312,29 @@ struct TokyoPreview: View {
     private var surface: some View {
         MetalView(maximumDisplayScale: 2) { frame in
             do {
-                guard let model else { return }
+                guard let model, !firstFramePending else { return }
                 if renderer == nil { renderer = try Renderer(device: frame.device) }
                 guard let renderer else { return }
-                model.backdrop = dark ? MTLClearColorMake(0.09, 0.095, 0.13, 1) : MTLClearColorMake(0.89, 0.87, 0.88, 1)
-                try model.draw(time: ProcessInfo.processInfo.systemUptime, target: target(frame),
-                               renderer: renderer, interactive: true)
-                if !drewFrame { drewFrame = true }
+                model.backdrop = siteBackground(dark: dark)
+                // Keep the poster over the canvas until the time-zero pose
+                // completes. Exclude pipeline creation and upload from playback.
+                if !drewFrame {
+                    model.resume()
+                    renderer.onFrameComplete = { result in
+                        firstFramePending = false
+                        switch result {
+                        case .success:
+                            model.resume()
+                            drewFrame = true
+                        case .failure:
+                            failure = "Couldn’t render Littlest Tokyo."
+                        }
+                    }
+                }
+                defer { if !drewFrame { renderer.onFrameComplete = nil } }
+                let submitted = try model.draw(time: ProcessInfo.processInfo.systemUptime, target: target(frame),
+                                               renderer: renderer, interactive: true)
+                if !drewFrame && submitted { firstFramePending = true }
             } catch { failure = "Couldn’t render Littlest Tokyo." }
         }
         .overlay {
@@ -335,8 +361,9 @@ struct TokyoPreview: View {
             ZStack {
                 if model != nil && active && failure == nil { surface.onAppear { model?.resume() } }
                 if !drewFrame || !active || failure != nil {
-                    AsyncImage(url: site.url("tokyo.png")) { $0.resizable().scaledToFit() } placeholder: { ProgressView() }
+                    AsyncImage(url: site.url("tokyo.webp")) { $0.resizable().scaledToFit() } placeholder: { ProgressView() }
                         .frame(width: side, height: side)
+                        .background(Color.sitePaper(dark: dark))
                         .accessibilityLabel("Littlest Tokyo, a miniature city with a tram passing the shops.")
                         .allowsHitTesting(false)
                 }
