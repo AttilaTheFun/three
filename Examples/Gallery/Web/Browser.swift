@@ -30,6 +30,7 @@ private let guides = [
 struct BrowserPage: View {
     let site: Address
     let width: CGFloat
+    let viewport: CGSize
     let ink, accent: Color
     @Environment(\.colorScheme) private var scheme
     @State private var reference: [Reference] = []
@@ -208,11 +209,14 @@ struct BrowserPage: View {
             }
             if example.id == "tokyo" {
                 TokyoPreview(site: site, side: side, visible: true, ink: ink, dark: scheme == .dark, compact: compact)
+            } else if example.id == "bloom", BloomPreviewNotice.required(in: viewport) {
+                BloomPreviewNotice().frame(width: side, height: min(side, 240)).cornerRadius(18)
             } else {
                 ExampleSurface(id: example.id, page: site.url("app/"))
                     .frame(width: side, height: side).cornerRadius(18)
             }
-            if compact && (example.id == "tokyo" || Example.usesInteractiveSurface(example.id)) {
+            if compact && (example.id == "tokyo" || Example.usesInteractiveSurface(example.id)) &&
+                !(example.id == "bloom" && BloomPreviewNotice.required(in: viewport)) {
                 Text("Drag the center to orbit. Swipe along either edge to scroll.")
                     .font(.system(size: 14)).foregroundColor(ink.opacity(0.75))
             }

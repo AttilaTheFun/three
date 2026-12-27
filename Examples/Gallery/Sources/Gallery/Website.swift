@@ -171,7 +171,7 @@ private struct SitePage: View {
                 if site.page == .documentation || site.page == .examples {
                     VStack(spacing: 0) {
                         header(width)
-                        BrowserPage(site: site, width: width, ink: ink, accent: accent)
+                        BrowserPage(site: site, width: width, viewport: proxy.size, ink: ink, accent: accent)
                     }.frame(width: width)
                 } else {
                     ScrollView {

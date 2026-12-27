@@ -270,6 +270,30 @@ struct Gallery: App {
     }
 }
 
+#if os(WASI)
+/// Guard both orientations before creating a MetalView. A landscape phone
+/// can have a regular horizontal size class in a browser.
+struct BloomPreviewNotice: View {
+    static func required(in viewport: CGSize) -> Bool {
+        min(viewport.width, viewport.height) < 500
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Text("Open Selective Bloom on a desktop")
+                .font(.system(size: 18, weight: .semibold))
+            Text("The lower-resolution version still needs testing on phones. Choose another example to keep exploring.")
+                .font(.system(size: 15))
+        }
+        .multilineTextAlignment(.center)
+        .foregroundColor(.white)
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(red: 0.10, green: 0.10, blue: 0.14))
+    }
+}
+#endif
+
 struct GalleryView: View {
     @State private var page: URL?
     @State private var scene = GalleryScene()
@@ -347,7 +371,33 @@ struct GalleryView: View {
         .padding(.bottom, 16)
     }
 
+    @ViewBuilder private var content: some View {
+        #if os(WASI)
+        if scene.demo == "bloom" {
+            GeometryReader { proxy in
+                if BloomPreviewNotice.required(in: proxy.size) {
+                    BloomPreviewNotice()
+                        .overlay(alignment: .topLeading) {
+                            ExamplePicker(current: scene.demo, choose: select, expanded: $choosing)
+                        }
+                } else { gallery }
+            }
+        } else { gallery }
+        #else
+        gallery
+        #endif
+    }
+
     var body: some View {
+        content
+            .onAppear { load(scene) }
+            .onOpenURL { url in
+                page = url
+                load(scene)
+            }
+    }
+
+    private var gallery: some View {
         ZStack(alignment: .bottom) {
             if let failure {
                 Text(failure).padding()
@@ -372,11 +422,6 @@ struct GalleryView: View {
         }
         .overlay(alignment: .topTrailing) {
             if scene.showsPicker { StatisticsPanel(scene: scene, obscured: choosing) }
-        }
-        .onAppear { load(scene) }
-        .onOpenURL { url in
-            page = url
-            load(scene)
         }
     }
 }
