@@ -346,6 +346,25 @@ func checkSite(root: String, url: String, output: String) throws {
     try choose("Pause")
     try expect(["Play\n"], at: "pause again")
     try checkPausedBuffers(root: root)
+    // Chromium intersects the touch actions of the hit element and its
+    // ancestors. The center owns the orbit gesture, the sides allow page pans.
+    let scrollMargins = try request(root + "/execute/sync", ["script": """
+        const canvas = [...document.querySelectorAll('canvas')]
+            .find(c => c.getBoundingClientRect().width > 180 && c.id !== 'canvas');
+        if (!canvas) return false;
+        const {left, right, top, height} = canvas.getBoundingClientRect();
+        function canScroll(x) {
+            let e = document.elementFromPoint(x, top + height / 2);
+            if (!e) return false;
+            for (; e; e = e.parentElement) {
+                const action = getComputedStyle(e).touchAction;
+                if (!/auto|manipulation|pan-y/.test(action)) return false;
+            }
+            return true;
+        }
+        return canScroll(left + 20) && !canScroll((left + right) / 2) && canScroll(right - 20);
+        """, "args": []])
+    guard scrollMargins as? Bool == true else { throw CaptureError.invalidResponse("Phone orbit and scroll regions") }
     try command("Emulation.setEmulatedMedia", ["features": []])
     try visit("documentation/index.html", expecting: ["Scenes and cameras", "Browse +", "PerspectiveCamera"])
     try choose("Browse +")

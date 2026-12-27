@@ -160,7 +160,7 @@ private struct SitePage: View {
                             header(width)
                             if site.page == .home {
                                 if compact {
-                                    TokyoPreview(site: site, side: side, visible: visible, ink: ink, dark: dark)
+                                    TokyoPreview(site: site, side: side, visible: visible, ink: ink, dark: dark, compact: true)
                                         .padding(.top, 15)
                                     introduction(width, compact: true).padding(.vertical, 26)
                                 } else {
@@ -233,6 +233,7 @@ struct TokyoPreview: View {
     let visible: Bool
     let ink: Color
     let dark: Bool
+    var compact = false
 
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -288,14 +289,18 @@ struct TokyoPreview: View {
                 if !drewFrame { drewFrame = true }
             } catch { failure = "Couldn’t render Littlest Tokyo." }
         }
-        .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 2)
-            .onChanged { model?.orbit(x: Float($0.translation.width), y: Float($0.translation.height), ended: false) }
-            .onEnded { model?.orbit(x: Float($0.translation.width), y: Float($0.translation.height), ended: true) })
-        .simultaneousGesture(MagnificationGesture()
-            .onChanged { model?.magnify(Float($0), ended: false) }
-            .onEnded { model?.magnify(Float($0), ended: true) })
-        .accessibilityLabel("Littlest Tokyo. Drag to orbit and pinch to zoom.")
+        .overlay {
+            // Let swipes near either edge scroll the page without shrinking the scene.
+            let orbit = DragGesture(minimumDistance: 2)
+                .onChanged { model?.orbit(x: Float($0.translation.width), y: Float($0.translation.height), ended: false) }
+                .onEnded { model?.orbit(x: Float($0.translation.width), y: Float($0.translation.height), ended: true) }
+            let zoom = MagnificationGesture()
+                .onChanged { model?.magnify(Float($0), ended: false) }
+                .onEnded { model?.magnify(Float($0), ended: true) }
+            Color.clear.contentShape(Rectangle()).gesture(orbit.simultaneously(with: zoom))
+                .padding(.horizontal, compact ? 44 : 0)
+        }
+        .accessibilityLabel("Littlest Tokyo. Drag the center to orbit and pinch to zoom.")
         .task {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             // A slow adapter can still produce its first frame. Keep the view mounted.
