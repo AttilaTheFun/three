@@ -56,8 +56,9 @@ conclusions during competing CI work.
 
 ChromeDriver uses the same SwiftShader configuration as the web checks,
 1440 × 1000 CSS pixels, DPR 1, 40 ms latency and 10 Mbit/s each way. This
-exercises downloads, CPU work and scheduling. Measure hardware GPU time on
-devices separately. Nothing in the probe ships in the page.
+exercises downloads, CPU work and scheduling. The geolocation permission
+starts at `prompt`. Measure hardware GPU time on devices separately.
+Nothing in the probe ships in the page.
 
 ## Interpret the trace
 
@@ -66,11 +67,18 @@ Times are milliseconds since navigation start. Keep these milestones distinct.
 - `paints` comes from Paint Timing. `marks.prebuilt` and `marks.live` sample
   the prebuilt and live heading on animation frames. A fast load can skip
   the first sample. Compare `before` and `after`, plus `poster` and `scene`,
-  in CSS pixels. Each rectangle contains x, y, width and height.
+  in CSS pixels. Each rectangle contains x, y, width and height. Each
+  `contentPaints` row records a largest contentful paint candidate's start
+  time, area, image URL and element tag. Observation ends at first input.
 - `resources` includes the document. Each entry includes start, first byte,
   response end, HTTP status and size fields. `transferred` uses browser
   transferSize, which estimates headers and can be zero on cache hits.
   Encoded body sizes for cache hits are not new downloads.
+  `wasmTransferred` sums all completed, nonempty responses for the declared
+  modules, including duplicates. `wasmReused` lists the distinct module paths
+  with zero transfer size. The driver requires at least one compressed
+  Wasm response on a cold visit and one cache hit on a warm visit. Inspect
+  partial misses and any `failedRequests`, including cancellations, separately.
 - `wasm` records compile and instantiate spans including synchronous child
   module joins. Streaming overlaps download. `sync` records blocking XHRs.
   `wasmCapacity` measures linear memory capacity in bytes, not resident memory.
@@ -84,9 +92,10 @@ Times are milliseconds since navigation start. Keep these milestones distinct.
   It is separate from the time spent waiting to discover the button.
 - `shifts` records individual layout changes with the recent-input flag.
   `longTasks` records start and duration. `settled` is the last observed
-  response, Wasm operation, non-input layout shift, controls or queue
+  response, Wasm operation, long task, non-input layout shift, controls or queue
   completion, whichever comes last. The harness waits for all declared
   Wasm parts to download and instantiate, the input response and one more
-  quiet second. `observedUntil` gives the actual cutoff. Inspect late long
+  quiet second. ChromeDriver also checks the network log for outstanding
+  HTTP requests before accepting a trace. `observedUntil` gives the cutoff. Inspect late long
   tasks and the waterfall as well. A future lazy loader that intentionally
   leaves parts unloaded needs a separate navigation test for those parts.

@@ -609,15 +609,18 @@ func measureStartup(root: String, url: String, output: String) throws {
     ])
     try command("Network.enable")
     try command("Network.clearBrowserCache")
+    try command("Browser.setPermission", ["permission": ["name": "geolocation"], "setting": "prompt"])
     let network: [String: Any] = [
         "offline": false, "latency": 40, "downloadThroughput": 1_250_000, "uploadThroughput": 1_250_000,
     ]
     try command("Network.emulateNetworkConditions", network)
     for visit in ["cold", "warm"] {
         _ = try request(root + "/url", ["url": "about:blank"])
+        _ = try request(root + "/log", ["type": "performance"])
         _ = try request(root + "/url", ["url": url])
         let deadline = ProcessInfo.processInfo.systemUptime + 60
-        var clicked = false, measured = false
+        var clicked = false, measured = false, sawNetwork = false
+        var pending = [String: String](), failed = [String]()
         while ProcessInfo.processInfo.systemUptime < deadline {
             if !clicked {
                 if let point = try read("window.threeStartup.click()") as? [Double], point.count == 2 {
@@ -629,24 +632,71 @@ func measureStartup(root: String, url: String, output: String) throws {
                     clicked = true
                 }
             } else if var row = try read("window.threeStartup.result()") as? [String: Any] {
+                // Resource Timing only includes finished responses. Keep
+                // observing if another download is still in flight.
+                guard let events = try request(root + "/log", ["type": "performance"]) as? [[String: Any]]
+                else { throw CaptureError.invalidResponse("Network log") }
+                var activity = false
+                for event in events {
+                    guard let text = event["message"] as? String,
+                          let entry = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+                          let message = entry["message"] as? [String: Any],
+                          let method = message["method"] as? String,
+                          let params = message["params"] as? [String: Any],
+                          let id = params["requestId"] as? String else { continue }
+                    switch method {
+                    case "Network.requestWillBeSent":
+                        if let request = params["request"] as? [String: Any],
+                           let address = request["url"] as? String, address.hasPrefix("http") {
+                            pending[id] = address
+                            sawNetwork = true
+                            activity = true
+                        }
+                    case "Network.loadingFailed":
+                        if let address = pending.removeValue(forKey: id) {
+                            failed.append(address)
+                            activity = true
+                        }
+                    case "Network.loadingFinished":
+                        if pending.removeValue(forKey: id) != nil { activity = true }
+                    default: break
+                    }
+                }
+                guard sawNetwork else { throw CaptureError.invalidResponse("No network events at " + url) }
+                // A newly finished request may have completed between the
+                // document snapshot and this log read. Sample again.
+                if activity || !pending.isEmpty {
+                    Thread.sleep(forTimeInterval: 0.1)
+                    continue
+                }
+                row["failedRequests"] = failed
+                row["visit"] = visit
+                row["network"] = network
+                let path = output + "-" + visit + ".json"
+                try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys])
+                    .write(to: URL(fileURLWithPath: path), options: .atomic)
                 guard let address = row["url"] as? String, address == url,
                       let resources = row["resources"] as? [[String: Any]],
                       !resources.contains(where: { ($0["status"] as? Int ?? 0) >= 400 }),
                       let marks = row["marks"] as? [String: Any], marks["scene"] != nil,
                       let times = row["paints"] as? [String: Any], times["first-contentful-paint"] != nil
                 else { throw CaptureError.invalidResponse("Incomplete startup at " + url) }
-                row["visit"] = visit
-                row["network"] = network
-                let path = output + "-" + visit + ".json"
-                try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys])
-                    .write(to: URL(fileURLWithPath: path), options: .atomic)
+                if visit == "cold" {
+                    guard row["compressed"] as? Bool == true, (row["wasmTransferred"] as? Int ?? 0) > 0
+                    else { throw CaptureError.invalidResponse("Expected compressed Wasm transfer in " + path) }
+                } else {
+                    guard let reused = row["wasmReused"] as? [String], !reused.isEmpty
+                    else { throw CaptureError.invalidResponse("No warm Wasm cache hits in " + path) }
+                }
                 print("Measured", visit, url, "in", path)
                 measured = true
                 break
             }
             Thread.sleep(forTimeInterval: 0.1)
         }
-        guard measured else { throw CaptureError.invalidResponse("Timeout on \(visit) \(url), clicked=\(clicked)") }
+        guard measured else {
+            throw CaptureError.invalidResponse("Timeout on \(visit) \(url), clicked=\(clicked), pending=\(pending.values)")
+        }
     }
 }
 
@@ -674,7 +724,8 @@ func capture(url: String, output: String, reference: String? = nil, center: [UIn
                  "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--ignore-gpu-blocklist"],
     ]
     let capabilities: [String: Any] = [
-        "goog:chromeOptions": options, "goog:loggingPrefs": ["browser": "ALL"],
+        "goog:chromeOptions": options,
+        "goog:loggingPrefs": startup ? ["browser": "ALL", "performance": "ALL"] : ["browser": "ALL"],
     ]
     let session = try request("session", ["capabilities": ["alwaysMatch": capabilities]]) as? [String: Any]
     guard let id = session?["sessionId"] as? String else { throw CaptureError.invalidResponse("session") }

@@ -8,7 +8,13 @@
     addEventListener('error', event => fail(event.message));
     addEventListener('unhandledrejection', event => fail(event.reason));
     performance.setResourceTimingBufferSize(1000);
-    addEventListener('resourcetimingbufferfull', () => fail('Resource timing overflow'));
+    performance.addEventListener('resourcetimingbufferfull', () => fail('Resource timing overflow'));
+    const contentPaints = [];
+    if (PerformanceObserver.supportedEntryTypes.includes('largest-contentful-paint')) {
+        new PerformanceObserver(list => {
+            for (const e of list.getEntries()) contentPaints.push([e.startTime, e.size, e.url, e.element?.tagName]);
+        }).observe({type: 'largest-contentful-paint', buffered: true});
+    }
     for (const [type, rows] of [['longtask', longTasks], ['layout-shift', shifts]]) {
         if (!PerformanceObserver.supportedEntryTypes.includes(type)) continue;
         new PerformanceObserver(list => {
@@ -150,12 +156,16 @@
             if (errors.length) throw Error(errors.join(', '));
             const entries = [...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')]
                 .filter(r => /^https?:/.test(r.name));
-            const downloaded = new Set(entries.filter(e => e.decodedBodySize > 0).map(e => new URL(e.name).pathname.split('/').pop()));
-            const missing = [...expected].filter(file => !downloaded.has(file));
+            const partURLs = [...expected].map(file => new URL(file, location.href).pathname);
+            const parts = entries.filter(e => e.decodedBodySize > 0 && new URL(e.name).origin === location.origin &&
+                partURLs.includes(new URL(e.name).pathname));
+            const downloaded = new Set(parts.map(e => new URL(e.name).pathname));
+            const missing = partURLs.filter(file => !downloaded.has(file));
             const lastNetwork = Math.max(...entries.map(e => e.responseEnd));
             const lastWasm = Math.max(...wasm.map(row => row[2]));
             const lastShift = Math.max(0, ...shifts.filter(row => !row[2]).map(row => row[0]));
-            const settled = Math.max(lastNetwork, lastWasm, lastShift, marks.controls, marks.queueDone);
+            const lastLongTask = Math.max(0, ...longTasks.map(([start, duration]) => start + duration));
+            const settled = Math.max(lastNetwork, lastWasm, lastShift, lastLongTask, marks.controls, marks.queueDone);
             if (!marks.response || missing.length || instances < expected.size || now() - settled < 1000 ||
                 now() - marks.response < 1000) return null;
             const resources = entries.map(e => ({
@@ -165,7 +175,11 @@
             }));
             return {url: location.href, agent: navigator.userAgent, isolated: crossOriginIsolated,
                 viewport: [innerWidth, innerHeight, devicePixelRatio], marks, wasm, sync, instances,
-                parts: [...expected], shifts, longTasks, resources, lastNetwork, lastWasm, settled, observedUntil: now(),
+                parts: [...expected], shifts, longTasks, resources, contentPaints, lastNetwork, lastWasm, lastLongTask,
+                settled, observedUntil: now(),
+                wasmTransferred: parts.reduce((total, e) => total + e.transferSize, 0),
+                wasmReused: [...new Set(parts.filter(e => !e.transferSize).map(e => new URL(e.name).pathname))],
+                compressed: parts.some(e => e.encodedBodySize > 0 && e.encodedBodySize < e.decodedBodySize),
                 paints: Object.fromEntries(performance.getEntriesByType('paint').map(e => [e.name, e.startTime])),
                 wasmCapacity: memory?.buffer.byteLength ?? null, pauseLatency: marks.response - marks.input,
                 transferred: resources.reduce((total, e) => total + e.transferred, 0)};
