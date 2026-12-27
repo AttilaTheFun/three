@@ -1,0 +1,92 @@
+# Measuring the Three homepage
+
+Use the exact packaged site, including the split modules, published paths and
+poster. The release ZIP contains this tree at its root. An optimized Gallery
+build alone does not contain it.
+
+## Baseline by file
+
+The published [0.3.1 ZIP](https://github.com/AttilaTheFun/three/releases/tag/v0.3.1)
+has SHA-256 `b79b5ef0872e3d76365e1eb1798493955fe1a81a3b1669e9013ef390a48af81d`.
+These are response body bytes from separate GETs with `Accept-Encoding: gzip`
+on GitHub Pages. Use the exact version queries in the HTML. PNGs were served
+as-is. Each file is counted once.
+
+| File | Body bytes |
+| --- | ---: |
+| HTML | 7,401 |
+| Icon | 55,620 |
+| Tokyo poster | 792,401 |
+| 18 JS module preloads combined | 197,289 |
+| app.wasm | 2,052,163 |
+| app.1.wasm | 279,910 |
+| app.2.wasm | 2,564,697 |
+| app.3.wasm | 883,248 |
+| Tokyo.glb | 4,800,572 |
+| Daylight.png | 923,262 |
+| Subtotal | 12,556,563 |
+
+The subtotal excludes HTTP headers, dynamic imports and duplicate requests.
+It is a file inventory. The browser trace below establishes which requests
+actually ran, their overlap, cache reuse and when the site was usable.
+
+## Capture
+
+On an otherwise idle Linux CI container, serve the two complete trees under
+separate paths on the same loopback server. Use the same server settings for
+both. Check that HTML, JS, GLB and Wasm are gzip encoded, Wasm has the
+`application/wasm` MIME type and every cacheable file has a 600 second
+lifetime. Isomer's development server sends `no-store`, which defeats warm
+cache measurements. Record the two commits and ZIP hashes alongside the
+traces. From the checkout root run
+
+```sh
+ROUNDS=4 swift Tools/WebCapture.swift --startup /tmp/site \
+    http://127.0.0.1:8081/released/ http://127.0.0.1:8081/candidate/
+```
+
+One URL is enough for a baseline. Each round alternates the order of builds.
+Each build gets a fresh Chrome process and profile, then a second navigation
+through a blank page in that same session. Files are named
+`PREFIX-round-build-cold.json` and `PREFIX-round-build-warm.json` (zero-based
+command-line indices). Keep all runs, including slow ones. Compare per-build
+medians and the individual paired differences, stratified by cache state.
+Measure server and machine usage before and after. Do not draw speed
+conclusions during competing CI work.
+
+ChromeDriver uses the same SwiftShader configuration as the web checks,
+1440 × 1000 CSS pixels, DPR 1, 40 ms latency and 10 Mbit/s each way. This
+exercises downloads, CPU work and scheduling. Measure hardware GPU time on
+devices separately. Nothing in the probe ships in the page.
+
+## Interpret the trace
+
+Times are milliseconds since navigation start. Keep these milestones distinct.
+
+- `paints` comes from Paint Timing. `marks.prebuilt` and `marks.live` sample
+  the prebuilt and live heading on animation frames. A fast load can skip
+  the first sample. Compare `before` and `after`, plus `poster` and `scene`,
+  in CSS pixels. Each rectangle contains x, y, width and height.
+- `resources` includes the document. Each entry includes start, first byte,
+  response end, HTTP status and size fields. `transferred` uses browser
+  transferSize, which estimates headers and can be zero on cache hits.
+  Encoded body sizes for cache hits are not new downloads.
+- `wasm` records compile and instantiate spans including synchronous child
+  module joins. Streaming overlaps download. `sync` records blocking XHRs.
+  `wasmCapacity` measures linear memory capacity in bytes, not resident memory.
+- `marks.sceneSubmit` is the first indexed submission with a connected canvas.
+  `queueDone` is a completion notification for work submitted through that
+  point. `nextAnimationFrame` is the next animation callback. None measures
+  actual screen presentation or GPU execution duration.
+- `controls` marks the visible Pause button. The driver presses it after the
+  first queue completion. `pauseLatency` measures trusted pointer-down to the
+  first animation callback observing Play. This includes mouse-up dispatch.
+  It is separate from the time spent waiting to discover the button.
+- `shifts` records individual layout changes with the recent-input flag.
+  `longTasks` records start and duration. `settled` is the last observed
+  response, Wasm operation, non-input layout shift, controls or queue
+  completion, whichever comes last. The harness waits for all declared
+  Wasm parts to download and instantiate, the input response and one more
+  quiet second. `observedUntil` gives the actual cutoff. Inspect late long
+  tasks and the waterfall as well. A future lazy loader that intentionally
+  leaves parts unloaded needs a separate navigation test for those parts.
