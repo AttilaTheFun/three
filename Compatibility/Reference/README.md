@@ -11,7 +11,7 @@ The reference adapts the [MIT-licensed Three.js example](../../ThirdParty/Three.
 
 ## Littlest Tokyo
 
-Run `swift Tools/PrepareTokyo.swift` at the repository root to fetch the pinned model, unpack its Draco geometry in a temporary directory and verify both hashes against the manifest and bundled copy. The tool uses Node 22, npx, glTF Transform CLI 4.5.1 and shasum. You can also pass the path to a local copy of LittlestTokyo.glb. See [Glen Fox’s model credit](../../ThirdParty/LittlestTokyo.md).
+Run `swift Tools/PrepareTokyo.swift` at the repository root to fetch the pinned model, unpack its Draco geometry and prepare the bundled layout in a temporary directory. The tool verifies the original, unpacked and final hashes. It removes the unused tangents and stores each vertex attribute separately for better compression. It compares every retained accessor and embedded image byte for byte and checks the scene metadata, materials, animation, skin and credits. The tool uses Node 22, npx, glTF Transform CLI 4.5.1 and shasum. You can also pass the path to a local copy of LittlestTokyo.glb. See [Glen Fox’s model credit](../../ThirdParty/LittlestTokyo.md).
 
 Use the same temporary server and two pinned modules. Copy the repository's prepared Tokyo.glb, tokyo.html and sky.html into its root. From the pinned Three.js examples/jsm tree place loaders/GLTFLoader.js, objects/Sky.js, utils/BufferGeometryUtils.js and utils/SkeletonUtils.js under their respective subdirectories. Check the hashes in Tokyo-SHA256SUMS. Open tokyo.html with the time parameters above.
 

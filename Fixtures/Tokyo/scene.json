@@ -9,8 +9,9 @@
     "license": "https://creativecommons.org/licenses/by/4.0/",
     "upstream": "examples/models/gltf/LittlestTokyo.glb",
     "sha256": "8375c2aa6808e28ad1cb9c0d43e1513f57ffd7865244bf66bbbd5bb0e907e06d",
-    "modifications": "Decoded the Draco-compressed geometry with @gltf-transform/cli 4.5.1 copy. The original skin, animation, materials and textures are retained.",
-    "preparedSHA256": "d4cbb6f590cc434df20fcf9f2464097ec172d6d6d104153f0a715fa240ef5781"
+    "modifications": "Decoded Draco geometry, removed unused tangents and stored vertex attributes separately with @gltf-transform/cli 4.5.1. The original skin, animation, materials and textures are retained.",
+    "unpackedSHA256": "d4cbb6f590cc434df20fcf9f2464097ec172d6d6d104153f0a715fa240ef5781",
+    "preparedSHA256": "73a7e4cd643d6d52c5a84cf7d1db0322470ec46eb0352f2a155be46b862e3220"
   }, {
     "name": "Daylight.png and Sky.png",
     "source": "Compatibility/Reference/sky.html",
