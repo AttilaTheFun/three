@@ -273,12 +273,31 @@ struct Gallery: App {
 #if os(WASI)
 /// Guard both orientations before creating a MetalView. A landscape phone
 /// can have a regular horizontal size class in a browser.
-struct BloomPreviewNotice: View {
-    static func required(in viewport: CGSize) -> Bool {
-        min(viewport.width, viewport.height) < 500
-    }
+struct BloomPreview<Content: View>: View {
+    let viewport: CGSize
+    @ViewBuilder let content: () -> Content
+    @State private var ready = false
+
+    private var compact: Bool { min(viewport.width, viewport.height) < 500 }
 
     var body: some View {
+        Group {
+            if compact { notice }
+            else if ready { content() }
+            else { ProgressView() }
+        }
+        .task(id: compact) {
+            ready = false
+            guard !compact else { return }
+            // Browser rotation can update width and height in different
+            // frames, briefly reporting a square, desktop-sized viewport.
+            do { try await Task.sleep(nanoseconds: 400_000_000) }
+            catch { return }
+            if !Task.isCancelled { ready = true }
+        }
+    }
+
+    private var notice: some View {
         VStack(spacing: 12) {
             Text("Open Selective Bloom on a desktop")
                 .font(.system(size: 18, weight: .semibold))
@@ -375,12 +394,7 @@ struct GalleryView: View {
         #if os(WASI)
         if scene.demo == "bloom" {
             GeometryReader { proxy in
-                if BloomPreviewNotice.required(in: proxy.size) {
-                    BloomPreviewNotice()
-                        .overlay(alignment: .topLeading) {
-                            ExamplePicker(current: scene.demo, choose: select, expanded: $choosing)
-                        }
-                } else { gallery }
+                BloomPreview(viewport: proxy.size) { gallery }
             }
         } else { gallery }
         #else
@@ -390,6 +404,9 @@ struct GalleryView: View {
 
     var body: some View {
         content
+            .overlay(alignment: .topLeading) {
+                if scene.showsPicker { ExamplePicker(current: scene.demo, choose: select, expanded: $choosing) }
+            }
             .onAppear { load(scene) }
             .onOpenURL { url in
                 page = url
@@ -416,9 +433,6 @@ struct GalleryView: View {
             } else {
                 surface
             }
-        }
-        .overlay(alignment: .topLeading) {
-            if scene.showsPicker { ExamplePicker(current: scene.demo, choose: select, expanded: $choosing) }
         }
         .overlay(alignment: .topTrailing) {
             if scene.showsPicker { StatisticsPanel(scene: scene, obscured: choosing) }
