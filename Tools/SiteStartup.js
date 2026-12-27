@@ -156,10 +156,19 @@
             if (errors.length) throw Error(errors.join(', '));
             const entries = [...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')]
                 .filter(r => /^https?:/.test(r.name));
-            const partURLs = [...expected].map(file => new URL(file, location.href).pathname);
-            const parts = entries.filter(e => e.decodedBodySize > 0 && new URL(e.name).origin === location.origin &&
-                partURLs.includes(new URL(e.name).pathname));
-            const downloaded = new Set(parts.map(e => new URL(e.name).pathname));
+            // Packaged pages share the Gallery's runtime under app/. Resolve
+            // siblings like Isomer's loader, including the first part's stamp.
+            const root = new URL('app/app.wasm', document.baseURI);
+            const preload = [...document.querySelectorAll('link[rel=preload]')].map(link => new URL(link.href))
+                .find(url => url.origin === root.origin && url.pathname === root.pathname);
+            if (!preload?.searchParams.has('v')) throw Error('Missing stamped Gallery Wasm preload');
+            const partURLs = [...expected].map(file => {
+                const url = new URL(file, preload);
+                url.search = preload.search;
+                return url.href;
+            });
+            const parts = entries.filter(e => e.decodedBodySize > 0 && partURLs.includes(e.name));
+            const downloaded = new Set(parts.map(e => e.name));
             const missing = partURLs.filter(file => !downloaded.has(file));
             const lastNetwork = Math.max(...entries.map(e => e.responseEnd));
             const lastWasm = Math.max(...wasm.map(row => row[2]));
@@ -175,7 +184,7 @@
             }));
             return {url: location.href, agent: navigator.userAgent, isolated: crossOriginIsolated,
                 viewport: [innerWidth, innerHeight, devicePixelRatio], marks, wasm, sync, instances,
-                parts: [...expected], shifts, longTasks, resources, contentPaints, lastNetwork, lastWasm, lastLongTask,
+                parts: [...expected], partURLs, shifts, longTasks, resources, contentPaints, lastNetwork, lastWasm, lastLongTask,
                 settled, observedUntil: now(),
                 wasmTransferred: parts.reduce((total, e) => total + e.transferSize, 0),
                 wasmReused: [...new Set(parts.filter(e => !e.transferSize).map(e => new URL(e.name).pathname))],

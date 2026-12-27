@@ -74,6 +74,8 @@ Times are milliseconds since navigation start. Keep these milestones distinct.
   response end, HTTP status and size fields. `transferred` uses browser
   transferSize, which estimates headers and can be zero on cache hits.
   Encoded body sizes for cache hits are not new downloads.
+  `partURLs` resolves each entry beside the initial `app/app.wasm` preload
+  with its exact version query, including any deployment subdirectory.
   `wasmTransferred` sums all completed, nonempty responses for the declared
   modules, including duplicates. `wasmReused` lists the distinct module paths
   with zero transfer size. The driver requires at least one compressed
