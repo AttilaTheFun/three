@@ -266,17 +266,43 @@ func checkSite(root: String, url: String, output: String) throws {
             let id = name + "-" + scheme
             try visit("", expecting: ["Quick Start", "Documentation", "Examples", "GitHub", "Pause", "Glen Fox"])
             Thread.sleep(forTimeInterval: 0.5)
+            // Restrict motion to the visible MetalView. A changing label or a
+            // blinking caret elsewhere on the page must not pass a frozen scene.
+            let bounds = try request(root + "/execute/sync", ["script": """
+                const rect = [...document.querySelectorAll("canvas")]
+                    .find(c => c.id !== "canvas" && c.getBoundingClientRect().width > 180)
+                    ?.getBoundingClientRect();
+                return rect ? [Math.ceil(rect.left), Math.ceil(rect.top),
+                               Math.floor(rect.right), Math.floor(rect.bottom)] : [];
+                """, "args": []])
+            guard let box = bounds as? [Int], box.count == 4 else {
+                throw CaptureError.invalidResponse("Missing scene canvas on " + id)
+            }
+            let left = max(0, box[0]), right = min(width, box[2])
+            let top = max(0, box[1]), bottom = min(height, box[3])
+            guard right > left, bottom > top else { throw CaptureError.invalidResponse("Offscreen scene on " + id) }
             let first = try screenshot(id)
-            Thread.sleep(forTimeInterval: 1.15)
-            let second = try screenshot(id + "-next")
-            guard first.count == width * height * 3, second.count == first.count else {
-                throw CaptureError.invalidResponse("Website dimensions " + id)
-            }
+            // A short sample can miss the tram's motion on a phone layout.
+            // Keep the original proof frame and allow one more interval.
             var changed = 0
-            for index in stride(from: 0, to: first.count, by: 3) {
-                if abs(Int(first[index]) - Int(second[index])) > 32 { changed += 1 }
+            for _ in 0..<2 {
+                Thread.sleep(forTimeInterval: 1.15)
+                let next = try screenshot(id + "-next")
+                guard first.count == width * height * 3, next.count == first.count else {
+                    throw CaptureError.invalidResponse("Website dimensions " + id)
+                }
+                changed = 0
+                for y in top..<bottom {
+                    for x in left..<right {
+                        let i = 3 * (y * width + x)
+                        if (i..<i + 3).contains(where: { abs(Int(first[$0]) - Int(next[$0])) > 32 }) {
+                            changed += 1
+                        }
+                    }
+                }
+                if changed > 100 { break }
             }
-            guard changed > 100 else { throw CaptureError.invalidResponse("No scene motion on " + id) }
+            guard changed > 100 else { throw CaptureError.invalidResponse("No scene motion on \(id) (\(changed) pixels)") }
             print("Live website", id, changed, "pixels changed")
         }
     }
