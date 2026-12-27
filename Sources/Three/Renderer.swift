@@ -374,13 +374,26 @@ public final class Renderer {
 
     // GeometryData packs float3 into 12 bytes. Describe that storage directly
     // so Metal and the browser use the same fixed-function vertex fetch.
-    private static func vertexDescriptor() -> MTLVertexDescriptor {
+    private static func vertexDescriptor(instances: Bool) -> MTLVertexDescriptor {
         let descriptor = MTLVertexDescriptor()
         descriptor.layouts[0].stride = GeometryData.stride
         for (i, attribute) in GeometryData.attributes.enumerated() {
             descriptor.attributes[i].bufferIndex = 0
             descriptor.attributes[i].offset = attribute.offset
             descriptor.attributes[i].format = attribute.format == .float3 ? .float3 : .float2
+        }
+        if instances {
+            // Four columns of the transform followed by the color multiplier.
+            // Ordinary meshes bind a single identity record in the same slot.
+            let column = MemoryLayout<SIMD4<Float>>.stride
+            descriptor.layouts[2].stride = 5 * column
+            descriptor.layouts[2].stepFunction = .perInstance
+            descriptor.layouts[2].stepRate = 1
+            for i in 0..<5 {
+                descriptor.attributes[4 + i].bufferIndex = 2
+                descriptor.attributes[4 + i].offset = i * column
+                descriptor.attributes[4 + i].format = .float4
+            }
         }
         return descriptor
     }
@@ -389,7 +402,7 @@ public final class Renderer {
         if pipelines[key] == nil {
             let descriptor = MTLRenderPipelineDescriptor()
             descriptor.rasterSampleCount = key.samples
-            descriptor.vertexDescriptor = Self.vertexDescriptor()
+            descriptor.vertexDescriptor = Self.vertexDescriptor(instances: !key.basic)
             descriptor.vertexFunction = library.makeFunction(name: key.basic ? "basicVertex" : "meshVertex")
             descriptor.fragmentFunction = library.makeFunction(name: key.basic ? "basicFragment" : "meshFragment")
             descriptor.depthAttachmentPixelFormat = .depth32Float
