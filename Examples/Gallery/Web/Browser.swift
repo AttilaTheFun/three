@@ -164,7 +164,7 @@ struct BrowserPage: View {
                 .font(.system(size: 14, design: .monospaced)).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(15).frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Color.gray.opacity(0.13)))
+                .background(RoundedRectangle(cornerRadius: 12).fill(Code.panelColor(scheme)))
             if let comment = symbol.documentation { Text(comment).textSelection(.enabled) }
         }
     }

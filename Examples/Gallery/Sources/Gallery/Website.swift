@@ -193,7 +193,7 @@ private struct SitePage: View {
         VStack(alignment: .leading, spacing: 22) {
             heading("Quick Start", size: 40, level: .h1)
             Text("Add Three to your app in Xcode with File → Add Package Dependencies. Use the repository URL below and select the Three library.")
-            Code(text: Text(verbatim: repository + ".git"))
+            Code(text: Text(verbatim: repository + ".git"), size: width < 400 ? 12 : 14)
             heading("Draw a textured cube")
             Text("Create the scene once. Place the camera two units in front of the cube, then update its aspect ratio and the cube’s rotation each frame.")
             Code(text: SwiftHighlighter.text(Excerpts.cube, dark: dark))
@@ -209,12 +209,21 @@ private struct SitePage: View {
 
 struct Code: View {
     let text: Text
+    var size: CGFloat = 14
+    @Environment(\.colorScheme) private var scheme
+
+    // The Storybook highlighter's comment colors need more contrast than
+    // a gray overlay on the page provides, especially in dark mode.
+    static func panelColor(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? .black : Color(red: 0.975, green: 0.97, blue: 0.98)
+    }
+
     var body: some View {
         ScrollView(.horizontal) {
-            text.font(.system(size: 14, design: .monospaced))
+            text.font(.system(size: size, design: .monospaced))
                 .textSelection(.enabled).fixedSize().padding(18)
         }
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color.gray.opacity(0.13)))
+        .background(RoundedRectangle(cornerRadius: 14).fill(Self.panelColor(scheme)))
     }
 }
 
