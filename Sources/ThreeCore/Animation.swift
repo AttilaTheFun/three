@@ -1,5 +1,7 @@
 import Foundation
 
+/// A set of keyframes that animate the position, rotation or scale of model nodes. The duration
+/// is in seconds. Pass the clip’s index to AnimationMixer.play(_:).
 public struct AnimationClip: Sendable {
     public let name: String
     public let duration: Float

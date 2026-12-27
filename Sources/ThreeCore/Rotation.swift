@@ -1,5 +1,7 @@
 import Foundation
 
+/// Three single-precision values used for positions, directions, scales and RGB colors. Write
+/// Vector3(0, 2, 5) or assign [0, 2, 5] to a node’s position.
 public typealias Vector3 = SIMD3<Float>
 
 public func dot(_ a: Vector3, _ b: Vector3) -> Float {
@@ -16,6 +18,8 @@ public func normalized(_ v: Vector3) -> Vector3 {
     return length == 0 ? .zero : v / length
 }
 
+/// A rotation in radians around three axes. The default order is .xyz. For a quarter turn about
+/// the vertical axis, use Euler(0, .pi / 2, 0).
 public struct Euler: Sendable, Equatable {
     public enum Order: String, CaseIterable, Sendable {
         case xyz, yzx, zxy, xzy, yxz, zyx
@@ -59,6 +63,8 @@ public struct Euler: Sendable, Equatable {
     }
 }
 
+/// Represents a rotation with x, y, z and w components. Quaternion() is the identity rotation.
+/// Use slerp(to:t:) to interpolate between two orientations.
 public struct Quaternion: Sendable, Equatable {
     public var x, y, z, w: Float
 

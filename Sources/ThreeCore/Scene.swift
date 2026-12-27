@@ -105,6 +105,8 @@ public final class Scene: Object3D {}
 /// A node that lets you transform several objects together.
 public final class Group: Object3D {}
 
+/// The base scene node for a viewpoint. Use PerspectiveCamera for depth and foreshortening or
+/// OrthographicCamera to keep the scale constant at every distance.
 @MainActor
 public class Camera: Object3D {
     fileprivate var cachedProjection: Matrix4?

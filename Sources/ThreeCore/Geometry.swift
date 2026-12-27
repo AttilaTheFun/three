@@ -1,7 +1,11 @@
+/// A failure to construct geometry or a texture. Check the dimensions, attribute lengths and
+/// triangle indices supplied to the initializer.
 public enum AssetError: Error, Equatable {
     case invalidDimension, invalidAttribute(String), invalidIndex(UInt32), incompleteTriangles, sizeOverflow
 }
 
+/// One point on a mesh with a normal and two sets of texture coordinates. The second set
+/// defaults to the first when you omit uv1.
 public struct Vertex: Equatable, Sendable {
     public var position: Vector3
     public var normal: Vector3
@@ -17,6 +21,8 @@ public struct Vertex: Equatable, Sendable {
     }
 }
 
+/// Vertex attributes and triangle indices packed for rendering. Each group of three indices
+/// describes one face. The initializer checks the indices and computes the local bounds.
 public struct GeometryData: Sendable {
     public struct Attribute: Equatable, Sendable {
         public enum Semantic: Sendable { case position, normal, uv, uv1 }
@@ -80,6 +86,8 @@ public class Asset {
     func changed() { version &+= 1 }
 }
 
+/// A mesh’s shape. Meshes can share a geometry. Replace its data to update all of them, or clone
+/// it before editing one independently.
 @MainActor
 public class Geometry: Asset {
     public var data: GeometryData { didSet { changed() } }
@@ -94,6 +102,8 @@ public final class BufferGeometry<Record>: Geometry {
     }
 }
 
+/// A box centered at the origin with separate normals and texture coordinates on each face.
+/// BoxGeometry() makes a cube one unit wide.
 public final class BoxGeometry: Geometry {
     public init(_ width: Float = 1, _ height: Float = 1, _ depth: Float = 1) {
         let half = Vector3(width, height, depth) * 0.5

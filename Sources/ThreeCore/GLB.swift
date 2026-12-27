@@ -1,5 +1,7 @@
 import Foundation
 
+/// A problem reading a binary glTF model. The cases distinguish malformed data, unsupported
+/// features, required extensions and image decoding failures.
 public enum GLTFError: Error, Equatable {
     case malformed(String)
     case unsupported(String)

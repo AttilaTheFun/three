@@ -3,6 +3,8 @@ import Metal
 
 public typealias Matrix4 = ThreeCore.Matrix4
 
+/// A failure to prepare or submit a Metal frame. Check the device, the requested rendering
+/// features and the attachments in the render target.
 public enum RenderError: Error, Equatable {
     case missingDevice(String)
     case unsupported(String, device: String)

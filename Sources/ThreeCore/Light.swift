@@ -9,8 +9,12 @@ public class Light: Object3D {
     }
 }
 
+/// Adds light from every direction. Add AmbientLight(intensity: 0.3) to a scene to soften the
+/// dark side of meshes that use MeshLambertMaterial.
 public final class AmbientLight: Light {}
 
+/// Casts parallel light from its position toward its target. Move the light or its target to
+/// change the direction. Adjust intensity to change the brightness.
 public final class DirectionalLight: Light {
     public var target = Object3D()
 
