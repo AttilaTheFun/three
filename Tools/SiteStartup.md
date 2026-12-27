@@ -70,6 +70,12 @@ Times are milliseconds since navigation start. Keep these milestones distinct.
   in CSS pixels. Each rectangle contains x, y, width and height. Each
   `contentPaints` row records a largest contentful paint candidate's start
   time, area, image URL and element tag. Observation ends at first input.
+- `marks.posterReady` samples the first animation callback with a loaded,
+  laid-out Tokyo image. It may be absent when the scene wins the race.
+  `marks.posterPaint` comes only from a Tokyo largest contentful paint
+  candidate with a browser-reported render time. A missing entry leaves
+  the actual paint time unknown. Use the poster's `resources` entry for
+  download completion. Keep these three measurements separate.
 - `resources` includes the document. Each entry includes start, first byte,
   response end, HTTP status and size fields. `transferred` uses browser
   transferSize, which estimates headers and can be zero on cache hits.
@@ -94,7 +100,8 @@ Times are milliseconds since navigation start. Keep these milestones distinct.
   It is separate from the time spent waiting to discover the button.
 - `shifts` records individual layout changes with the recent-input flag.
   `longTasks` records start and duration. `settled` is the last observed
-  response, Wasm operation, long task, non-input layout shift, controls or queue
+  response, Wasm operation, long task, largest contentful paint candidate,
+  non-input layout shift, controls or queue
   completion, whichever comes last. The harness waits for all declared
   Wasm parts to download and instantiate, the input response and one more
   quiet second. ChromeDriver also checks the network log for outstanding

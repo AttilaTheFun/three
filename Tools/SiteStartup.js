@@ -10,9 +10,15 @@
     performance.setResourceTimingBufferSize(1000);
     performance.addEventListener('resourcetimingbufferfull', () => fail('Resource timing overflow'));
     const contentPaints = [];
+    const posterPath = /\/tokyo\.(png|webp|avif)(?:\?|$)/;
     if (PerformanceObserver.supportedEntryTypes.includes('largest-contentful-paint')) {
         new PerformanceObserver(list => {
-            for (const e of list.getEntries()) contentPaints.push([e.startTime, e.size, e.url, e.element?.tagName]);
+            for (const e of list.getEntries()) {
+                contentPaints.push([e.startTime, e.size, e.url, e.element?.tagName]);
+                // A candidate's startTime may only be its response time.
+                // Keep this optional if the browser omits renderTime.
+                if (posterPath.test(e.url) && e.renderTime > 0) marks.posterPaint ??= e.renderTime;
+            }
         }).observe({type: 'largest-contentful-paint', buffered: true});
     }
     for (const [type, rows] of [['longtask', longTasks], ['layout-shift', shifts]]) {
@@ -120,6 +126,7 @@
     addEventListener('pointerdown', e => {
         if (e.isTrusted) marks.input = e.timeStamp;
     }, {capture: true});
+    let poster;
     function watch() {
         const pre = document.querySelectorAll('[data-iso-prebuilt]');
         if (pre.length && !marks.prebuilt) {
@@ -127,12 +134,20 @@
             if (page && page.querySelector('h1')) {
                 marks.prebuilt = now();
                 marks.before = box(page.querySelector('h1'));
-                marks.poster = box(page.querySelector('img[src$="tokyo.png"]'));
+                poster = [...page.querySelectorAll('img')].find(image => posterPath.test(image.src));
+                marks.poster = box(poster);
             }
         }
         if (!pre.length && !marks.live && document.querySelector('h1')) {
             marks.live = now();
             marks.after = box(document.querySelector('h1'));
+            poster = undefined;
+        }
+        if (!marks.posterReady) {
+            if (!poster?.isConnected && marks.live) poster = [...document.images].find(image => posterPath.test(image.src));
+            if (poster?.isConnected && poster.complete && poster.naturalWidth && poster.getClientRects().length) {
+                marks.posterReady = now();
+            }
         }
         if (marks.live && !marks.controls && button('Pause')) {
             marks.controls = now();
@@ -174,7 +189,8 @@
             const lastWasm = Math.max(...wasm.map(row => row[2]));
             const lastShift = Math.max(0, ...shifts.filter(row => !row[2]).map(row => row[0]));
             const lastLongTask = Math.max(0, ...longTasks.map(([start, duration]) => start + duration));
-            const settled = Math.max(lastNetwork, lastWasm, lastShift, lastLongTask, marks.controls, marks.queueDone);
+            const lastPaint = Math.max(0, ...contentPaints.map(row => row[0]));
+            const settled = Math.max(lastNetwork, lastWasm, lastShift, lastLongTask, lastPaint, marks.controls, marks.queueDone);
             if (!marks.response || missing.length || instances < expected.size || now() - settled < 1000 ||
                 now() - marks.response < 1000) return null;
             const resources = entries.map(e => ({
