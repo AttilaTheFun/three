@@ -64,11 +64,15 @@ final class InstancesDemo {
         }
     }
 
+    func prepare(time: Double, target: RenderTarget) throws {
+        try update(time: time, width: target.width, height: target.height)
+        target.pass.colorAttachments[0].clearColor = MTLClearColorMake(173.0/255, 216.0/255, 230.0/255, 1)
+    }
+
     @discardableResult
     func draw(time: Double, target: RenderTarget, renderer: Renderer) throws -> Bool {
         let start = ProcessInfo.processInfo.systemUptime
-        try update(time: time, width: target.width, height: target.height)
-        target.pass.colorAttachments[0].clearColor = MTLClearColorMake(173.0/255, 216.0/255, 230.0/255, 1)
+        try prepare(time: time, target: target)
         guard try renderer.render(scene, camera: camera, into: target) else { return false }
         let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
         guard renderer.drawCount == 1 else { throw RenderError.commandFailed("Expected one instanced draw") }

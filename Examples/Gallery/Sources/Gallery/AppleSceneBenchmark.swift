@@ -36,6 +36,7 @@ extension AppleCapture {
         let height: Int
         let warmup: Int
         let packed: Bool?
+        let shadows: Bool?
         let allocatedMetalBytes: Int?
         let serializedFramesPerSecond: Double
         let cpuThroughSubmit: Distribution?
@@ -51,7 +52,7 @@ extension AppleCapture {
         let submit: @MainActor (Double) throws -> Int
     }
 
-    private static func makeWorkload(_ demo: String, renderer: Renderer,
+    private static func makeWorkload(_ demo: String, settings: Settings, renderer: Renderer,
                                      target: RenderTarget) async throws -> Workload {
         func submitted(_ accepted: Bool, draws: Int? = nil) throws -> Int {
             guard accepted else { throw RenderError.commandFailed("Dropped benchmark frame") }
@@ -65,7 +66,7 @@ extension AppleCapture {
                 return try submitted(renderer.render(terrain.scene, camera: terrain.camera, into: target))
             }
         case "fox":
-            let fox = try await FoxDemo(page: nil)
+            let fox = try await FoxDemo(page: nil, shadows: settings.shadows)
             return Workload(count: 3) { time in
                 try fox.update(time: time, target: target)
                 return try submitted(renderer.render(fox.scene, camera: fox.camera, into: target))
@@ -84,6 +85,7 @@ extension AppleCapture {
             }
         case "scatter":
             let flowers = try await ScatterDemo(page: nil)
+            if let count = settings.count { flowers.count = count }
             return Workload(count: flowers.count) { time in
                 let output = try flowers.prepare(time: time, fixed: true, target: target)
                 return try submitted(renderer.render(flowers.scene, camera: flowers.camera, into: output))
@@ -94,8 +96,8 @@ extension AppleCapture {
                 try submitted(model.draw(time: time, target: target, renderer: renderer, interactive: false))
             }
         case "instances":
-            let instances = try InstancesDemo(count: 10000)
-            return Workload(count: 10000) { time in
+            let instances = try InstancesDemo(count: settings.count ?? 10000)
+            return Workload(count: instances.mesh.count) { time in
                 try submitted(instances.draw(time: time, target: target, renderer: renderer))
             }
         case "lighting":
@@ -114,15 +116,13 @@ extension AppleCapture {
     }
 
     static func benchmarkScene(at directory: String, queue: any MTLCommandQueue,
-                               demo: String, count: Int?, packed: Bool) async throws {
+                               demo: String, settings: Settings) async throws {
         let width = 800, height = 600
         let target = try RenderTarget.offscreen(queue: queue, width: width, height: height)
-        let particles = try count.map {
-            try AttractorsDemo(device: queue.device, format: .rgba8Unorm, count: $0, packed: packed)
-        }
+        let particles = try settings.particles(for: demo, queue: queue)
         let renderer = particles == nil ? try Renderer(device: queue.device) : nil
         let workload: Workload?
-        if let renderer { workload = try await makeWorkload(demo, renderer: renderer, target: target) }
+        if let renderer { workload = try await makeWorkload(demo, settings: settings, renderer: renderer, target: target) }
         else { workload = nil }
         var draws = 0
 
@@ -165,9 +165,10 @@ extension AppleCapture {
         let elapsed = clock.systemUptime - measurementStart
         // The iOS Simulator can report zero even with live textures and buffers.
         let allocated = queue.device.currentAllocatedSize
-        let result = Measurements(device: queue.device.name, demo: demo, count: count ?? workload?.count ?? 0,
+        let result = Measurements(device: queue.device.name, demo: demo, count: particles?.count ?? workload?.count ?? 0,
                                   width: width, height: height, warmup: warmup,
-                                  packed: particles == nil ? nil : packed,
+                                  packed: particles == nil ? nil : settings.packed,
+                                  shadows: demo == "fox" ? settings.shadows : nil,
                                   allocatedMetalBytes: allocated > 0 ? allocated : nil,
                                   serializedFramesPerSecond: Double(samples) / elapsed,
                                   cpuThroughSubmit: Distribution(readings.map(\.submitMS), expected: samples),

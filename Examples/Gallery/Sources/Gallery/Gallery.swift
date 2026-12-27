@@ -183,14 +183,19 @@ final class GalleryScene {
                             if let launch = self.environment["ISO_THREE_LAUNCH"].flatMap(Double.init) {
                                 try AppleCapture.firstFrame(at: folder, launch: launch)
                             }
-                            try await AppleCapture.capture(at: folder, queue: queue, demo: self.demo,
-                                                           particleCount: self.attractors?.count)
+                            let settings = AppleCapture.Settings(
+                                count: self.attractors?.count ?? self.instances?.mesh.count ?? self.scatter?.count,
+                                packed: self.environment["ISO_THREE_BATCH"] != "1",
+                                shadows: self.environment["ISO_THREE_SHADOWS"] != "0"
+                            )
+                            try await AppleCapture.capture(at: folder, queue: queue, demo: self.demo, settings: settings)
                             if proof && self.demo == "tokyo" {
                                 try await AppleCapture.capture(at: folder, queue: queue, demo: "cube")
                             }
                             if benchmark == "scene" {
-                                try await AppleCapture.benchmarkScene(at: folder, queue: queue, demo: self.demo,
-                                    count: self.attractors?.count, packed: self.environment["ISO_THREE_BATCH"] != "1")
+                                try await AppleCapture.benchmarkScene(
+                                    at: folder, queue: queue, demo: self.demo, settings: settings
+                                )
                             } else if benchmark == "1" {
                                 try await AppleCapture.benchmark(at: folder, queue: queue)
                             }
