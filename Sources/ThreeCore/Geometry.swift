@@ -20,6 +20,32 @@ public struct Vertex: Equatable, Sendable {
         self.uv1 = uv1 ?? uv
     }
 
+    /// Preserve shared vertices on coplanar faces. Split a corner when it
+    /// needs a different flat normal, retaining both texture coordinates.
+    static func setIndexedFaceNormals(_ vertices: inout [Vertex], indices: inout [UInt32]) throws {
+        var assigned = [Bool](repeating: false, count: vertices.count)
+        for i in stride(from: 0, to: indices.count - 2, by: 3) {
+            if i.isMultiple(of: 4096) { try Task.checkCancellation() }
+            let a = vertices[Int(indices[i])].position
+            let b = vertices[Int(indices[i + 1])].position
+            let c = vertices[Int(indices[i + 2])].position
+            let normal = normalized(cross(b - a, c - a))
+            if normal == .zero { continue }
+            for j in i...i + 2 {
+                let index = Int(indices[j])
+                if !assigned[index] {
+                    assigned[index] = true
+                    vertices[index].normal = normal
+                } else if vertices[index].normal != normal {
+                    var vertex = vertices[index]
+                    vertex.normal = normal
+                    indices[j] = UInt32(vertices.count)
+                    vertices.append(vertex)
+                }
+            }
+        }
+    }
+
     /// A non-indexed list has three distinct vertices per triangle. Compute
     /// each face from its current positions, retaining finite fallback values
     /// if a pose happens to collapse a triangle.
@@ -82,6 +108,12 @@ public struct GeometryData: Sendable {
         maximum = high
         packed = bytes
         self.indices = indices
+    }
+
+    public func vertex(at index: Int) -> Vertex {
+        let i = index * 10
+        return Vertex(position(at: index), normal: [packed[i+3], packed[i+4], packed[i+5]],
+                      uv: [packed[i+6], packed[i+7]], uv1: [packed[i+8], packed[i+9]])
     }
 
     public func position(at index: Int) -> Vector3 {

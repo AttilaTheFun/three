@@ -42,8 +42,12 @@ extension GLB {
         let bind = mesh.geometry.data
         guard let jointIndex = primitive.attributes["JOINTS_0"], let weightIndex = primitive.attributes["WEIGHTS_0"],
               primitive.attributes["JOINTS_1"] == nil else { throw GLTFError.unsupported("Expected four skin weights") }
-        let indices = try stream(jointIndex, "VEC4", unsigned: true, count: bind.vertexCount)
-        let weights = try stream(weightIndex, "VEC4", count: bind.vertexCount)
+        let flat = primitive.attributes["NORMAL"] == nil
+        let corners = try flat ? primitive.indices.map { try stream($0, "SCALAR", unsigned: true) } : nil
+        guard let position = primitive.attributes["POSITION"] else { throw GLTFError.malformed("POSITION") }
+        let count = try stream(position, "VEC3").count
+        let indices = try stream(jointIndex, "VEC4", unsigned: true, count: count)
+        let weights = try stream(weightIndex, "VEC4", count: count)
         let matrices = try skin.inverseBindMatrices.map { try stream($0, "MAT4", count: joints.count) }
         return try bytes.withUnsafeBytes { buffer in
             let inverse = joints.indices.map { i -> Matrix4 in
@@ -51,7 +55,10 @@ extension GLB {
                 return Matrix4(matrices.vector4(buffer,i), matrices.vector4(buffer,i,4),
                                matrices.vector4(buffer,i,8), matrices.vector4(buffer,i,12))
             }
-            let entries = try (0..<bind.vertexCount).map { i -> Skin.Weight in
+            let entries = try (0..<bind.vertexCount).map { corner -> Skin.Weight in
+                if corner.isMultiple(of: 4096) { try Task.checkCancellation() }
+                let i = corners.map { Int($0.uint(buffer, corner)) } ?? corner
+                guard i < count else { throw GLTFError.malformed("Skin vertex index") }
                 var joint = SIMD4<UInt32>.zero
                 for lane in 0..<4 {
                     joint[lane] = indices.uint(buffer, i, lane)
@@ -61,7 +68,6 @@ extension GLB {
                 guard w.sum().isFinite, w.sum() > 0 else { throw GLTFError.malformed("Skin weights") }
                 return .init(indices: joint, values: w / w.sum())
             }
-            let flat = primitive.indices == nil && primitive.attributes["NORMAL"] == nil
             return Skin(mesh: mesh, bind: bind, joints: joints, inverseBind: inverse,
                         weights: entries, generateFaceNormals: flat)
         }

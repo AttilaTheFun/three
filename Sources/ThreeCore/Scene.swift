@@ -176,12 +176,15 @@ public final class OrthographicCamera: Camera {
     }
 }
 
-extension Camera {
-    /// Aim the camera's local -Z axis at a world-space point.
+extension Object3D {
+    /// Aim the local +Z axis toward a point in world space. Cameras and
+    /// lights face down their local -Z axis, matching three.js.
     public func lookAt(_ target: Vector3, up: Vector3 = [0, 1, 0]) {
         updateMatrixWorld()
         let transform = parent?.matrixWorld.invertedAffine() ?? Matrix4()
-        let z = normalized((transform * SIMD4(matrixWorld.w.xyz - target, 0)).xyz)
+        let direction = target - matrixWorld.w.xyz
+        let axis = self is Camera || self is Light ? -direction : direction
+        let z = normalized((transform * SIMD4(axis, 0)).xyz)
         guard z != .zero else { return }
         var x = normalized(cross((transform * SIMD4(up, 0)).xyz, z))
         if x == .zero { x = normalized(cross(abs(z.x) > 0.9 ? [0, 1, 0] : [1, 0, 0], z)) }

@@ -48,7 +48,7 @@ public struct DirectionalShadowSnapshot: Sendable {
     /// Independent of the viewing camera. An offscreen object can cast a
     /// shadow into the visible part of the scene.
     public func includes(_ packet: DrawPacket) -> Bool {
-        packet.castShadow && packet.instances?.isEmpty != true &&
+        packet.castShadow && packet.instanceCount > 0 &&
             Frustum(clip * packet.model).intersects(minimum: packet.minimum, maximum: packet.maximum)
     }
 }

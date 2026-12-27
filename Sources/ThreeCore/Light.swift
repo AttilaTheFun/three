@@ -13,6 +13,19 @@ public class Light: Object3D {
 /// dark side of meshes that use MeshLambertMaterial.
 public final class AmbientLight: Light {}
 
+/// Omnidirectional light at the object's world position. Distance zero
+/// means no cutoff. Decay two gives inverse-square falloff.
+public final class PointLight: Light {
+    public var distance: Float
+    public var decay: Float
+
+    public init(color: Vector3 = [1, 1, 1], intensity: Float = 1, distance: Float = 0, decay: Float = 2) {
+        self.distance = distance
+        self.decay = decay
+        super.init(color: color, intensity: intensity)
+    }
+}
+
 /// Casts parallel light from its position toward its target. Move the light or its target to
 /// change the direction. Adjust intensity to change the brightness.
 public final class DirectionalLight: Light {
@@ -38,6 +51,12 @@ public struct Lighting: Sendable {
     public private(set) var third = Sun.dark
     public private(set) var directionalCount = 0
 
+    public struct Point: Sendable {
+        public let position, intensity: Vector3
+        public let distance, decay: Float
+    }
+    public private(set) var points: [Point] = []
+
     public private(set) var shadow: DirectionalShadowSnapshot?
 
     @MainActor mutating func add(_ light: Light) throws {
@@ -57,6 +76,9 @@ public struct Lighting: Sendable {
             case 3: third = value
             default: break
             }
+        } else if let point = light as? PointLight {
+            points.append(Point(position: point.matrixWorld.w.xyz, intensity: energy,
+                                distance: max(point.distance, 0), decay: max(point.decay, 0)))
         } else if light is AmbientLight {
             ambient += energy
         }

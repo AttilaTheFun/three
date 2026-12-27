@@ -139,7 +139,7 @@ export function installMetrics({demo, shadows, count, samples, warm, profile}) {
         steps++;
         return dispatch.apply(this, args);
     };
-    let poses = 0;
+    let poses = 0, flowerParts = 0;
     function observe(args, isIndexed) {
         calls++;
         // The original glTF uses 576 unindexed triangles. Three materializes
@@ -148,6 +148,15 @@ export function installMetrics({demo, shadows, count, samples, warm, profile}) {
         if (fox) {
             if (args[0] === 1728) poses += args[1] ?? 1;
             if (poses === count * (shadows ? 2 : 1)) {
+                batch = null;
+                pending = true;
+            }
+        } else if (demo === 'scatter') {
+            // Include all three meshes, independent of their draw order.
+            if (args[0] === 9600 && (args[1] ?? 1) === 1) flowerParts |= 1;
+            if (args[0] === 126 && args[1] === count) flowerParts |= 2;
+            if (args[0] === 114 && args[1] === count) flowerParts |= 4;
+            if (flowerParts === 7) {
                 batch = null;
                 pending = true;
             }
@@ -199,7 +208,7 @@ export function installMetrics({demo, shadows, count, samples, warm, profile}) {
                 }).catch(fail);
             }
         }
-        calls = steps = poses = 0;
+        calls = steps = poses = flowerParts = 0;
         return result;
     };
 }

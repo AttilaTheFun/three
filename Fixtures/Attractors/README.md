@@ -89,7 +89,7 @@ At 800 × 600, compare the 262,144-particle images with four warmup submissions 
 
 With Chromium 161 and SwiftShader the previous single-pass Swift implementation converted each sprite to sRGB before blending. Its mean absolute RGB difference from the pinned three.js frame was 0.710 on a 0–255 scale. With the linear intermediate texture this fell to 0.009. The number of pixels where any channel differed by more than 10 fell from 11,608 to 34. Both engines now issue two draws. The timing table above predates this extra pass.
 
-### Measure an Apple Metal scene
+## Measure an Apple Metal scene
 
 Launch the optimized macOS or iOS gallery with these environment variables. The capture folder must be writable. Use `Documents` on iOS. The existing `ISO_THREE_BENCHMARK=1` proof suite is unchanged.
 
@@ -100,6 +100,18 @@ ISO_THREE_BENCHMARK=scene
 ISO_THREE_CAPTURE=Documents
 ```
 
-Select `terrain` to measure raycasting terrain with its marker. The app stops the live loop after the first completed frame. It captures the scene, then runs a fresh 800×600 RGBA8 offscreen scene through 60 warmup and 180 measured submissions. The resulting `attractors-benchmark.json` or `terrain-benchmark.json` includes raw samples and nearest-rank summaries.
+The app stops the live loop after the first completed frame. It saves two 512 × 512 PNGs, then runs a fresh 800 × 600 RGBA8 offscreen scene through 60 warmup and 180 measured submissions. The file `<demo>-benchmark.json` contains raw samples and nearest-rank summaries. The simulation clock runs at a fixed 60 steps per second of scene time.
+
+| `ISO_THREE_DEMO` | Workload and options |
+| --- | --- |
+| `attractors` | Set `ISO_THREE_COUNT` from 1 to 262144. Set `ISO_THREE_BATCH=1` for one quad per instance. |
+| `terrain` | Draw the terrain and marker. The second PNG shows a new pick. Timing excludes input. |
+| `fox` | Play three animation clips. Set `ISO_THREE_SHADOWS=0` to disable the directional shadow map. |
+| `environment` | Rotate the torus knot under the default HDR sky. |
+| `bloom` | Render every frame, even when the camera is stationary. Only the second PNG toggles the center selection. |
+| `scatter` | Set `ISO_THREE_COUNT` from 0 to 2000 to vary the number of flowers. |
+| `instances` | Set `ISO_THREE_COUNT=1000` for the smaller field. The default is 10000. |
+| `tokyo`, `cube` | Animate Littlest Tokyo or the textured cube. |
+| `glb`, `lighting` | Render a static test scene. Its two PNGs should match. |
 
 The runner waits for each GPU completion. Serialized frames/s includes that wait and callback scheduling, so compare it only against the same native runner. The browser pacing series can overlap work. CPU time measures elapsed time through submission. GPU time uses Metal command buffer timestamps and is omitted when unavailable. The Metal allocated byte count is a device allocation snapshot for this app, including the paused live scene. Draw and dispatch counts come from the scene renderer or the particle encoder's fixed one-step simulation and two graphics passes.

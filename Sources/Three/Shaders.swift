@@ -109,11 +109,29 @@ extension Renderer {
 
     """ + colorShader + """
 
-    float3 lambert(float3 n, float3 visibility, float3 ambient,
-                   float3 toA, float3 colorA, float3 toB, float3 colorB, float3 toC, float3 colorC) {
-        float3 irradiance = ambient + colorA * (max(dot(n, toA), 0.0) * visibility.x);
-        irradiance += colorB * (max(dot(n, toB), 0.0) * visibility.y);
-        irradiance += colorC * (max(dot(n, toC), 0.0) * visibility.z);
+    // XYZ points from the surface to the light. W attenuates its radiance.
+    float4 incident(float3 world, float4 source, float cutoff) {
+        if (cutoff < 0.0) { return float4(source.xyz, 1.0); }
+        float3 delta = source.xyz - world;
+        float d = length(delta);
+        float attenuation = 1.0;
+        if (source.w > 0.0) { attenuation = 1.0 / max(pow(d, source.w), 0.01); }
+        if (cutoff > 0.0) {
+            float ratio = d / cutoff;
+            float fade = clamp(1.0 - ratio * ratio * ratio * ratio, 0.0, 1.0);
+            attenuation *= fade * fade;
+        }
+        return float4(delta / max(d, 0.000001), attenuation);
+    }
+
+    float3 lambert(float3 n, float3 world, float3 visibility, float3 ambient,
+                   float4 a, float4 colorA, float4 b, float4 colorB, float4 c, float4 colorC) {
+        float4 toA = incident(world, a, colorA.w);
+        float4 toB = incident(world, b, colorB.w);
+        float4 toC = incident(world, c, colorC.w);
+        float3 irradiance = ambient + colorA.rgb * (max(dot(n, toA.xyz), 0.0) * visibility.x * toA.w);
+        irradiance += colorB.rgb * (max(dot(n, toB.xyz), 0.0) * visibility.y * toB.w);
+        irradiance += colorC.rgb * (max(dot(n, toC.xyz), 0.0) * visibility.z * toC.w);
         return irradiance;
     }
 
@@ -143,7 +161,7 @@ extension Renderer {
         constexpr sampler cmp(coord::normalized, address::clamp_to_edge, filter::linear, compare_func::less_equal);
         float4 color = image.sample(linearSampler, input.uv) * draw.tint * input.color;
         float3 n = normalize(input.normal);
-        if (!facing && draw.lightDirection.w > 0.5) { n = -n; }
+        if (!facing && draw.options.z > 0.5) { n = -n; }
         float3 world = draw.eye.xyz - input.view + n * draw.shadowParams.y;
         float4 projected = draw.shadowClip * float4(world, 1.0);
         float2 uv = projected.xy * float2(0.5, -0.5) + float2(0.5);
@@ -163,8 +181,8 @@ extension Renderer {
         float3 visibility = float3(light < 0.5 ? amount : 1.0,
                                    abs(light - 1.0) < 0.5 ? amount : 1.0,
                                    light > 1.5 ? amount : 1.0);
-        float3 energy = lambert(n, visibility, draw.ambient.rgb, draw.lightDirection.xyz, draw.lightColor.rgb,
-                                draw.direction2.xyz, draw.color2.rgb, draw.direction3.xyz, draw.color3.rgb);
+        float3 energy = lambert(n, draw.eye.xyz - input.view, visibility, draw.ambient.rgb, draw.lightDirection, draw.lightColor,
+                                draw.direction2, draw.color2, draw.direction3, draw.color3);
         return displayColor(float4(color.rgb * energy * 0.318309886, color.a), draw.outputSettings);
     }
 
@@ -254,6 +272,43 @@ extension Renderer {
         return max(float3(visibility), ((visibility * a + b) * visibility + c) * visibility);
     }
 
+    // Metallic-roughness BRDF with Schlick Fresnel and height-correlated
+    // Smith visibility. The lookup table compensates for multiple scattering.
+    float3 directGGX(float3 world, float3 n, float3 v, float nv, float rough,
+                     float3 albedo, float3 f0, float3 compensation, float4 source, float4 energy) {
+        if (energy.w < -1.5) { return float3(0.0); }
+        float4 ray = incident(world, source, energy.w);
+        float nl = clamp(dot(n, ray.xyz), 0.0, 1.0);
+        if (nl <= 0.0) { return float3(0.0); }
+        float3 h = normalize(ray.xyz + v);
+        float vh = clamp(dot(v, h), 0.0, 1.0);
+        float nh = clamp(dot(n, h), 0.0, 1.0);
+        float3 fresnel = mix(f0, float3(1.0), exp2((-5.55473 * vh - 6.98316) * vh));
+        float a2 = rough * rough * rough * rough;
+        float gv = nl * sqrt(a2 + (1.0 - a2) * nv * nv);
+        float gl = nv * sqrt(a2 + (1.0 - a2) * nl * nl);
+        float visibility = 0.5 / max(gv + gl, 0.000001);
+        float denominator = nh * nh * (a2 - 1.0) + 1.0;
+        float distribution = a2 / (denominator * denominator);
+        float3 specular = fresnel * compensation * (visibility * distribution);
+        float3 diffuse = albedo * (float3(1.0) - fresnel);
+        return (diffuse + specular) * energy.rgb * (nl * ray.w * 0.318309886);
+    }
+
+    // Lambert lighting only uses the base map. In particular, adding
+    // metallic-roughness lights must not affect the cost of this pipeline.
+    fragment float4 lambertFragment(Surface input [[stage_in]], constant Draw &draw [[buffer(1)]],
+                                    bool facing [[front_facing]], texture2d<float> image [[texture(0)]],
+                                    sampler linearSampler [[sampler(0)]]) {
+        float4 color = image.sample(linearSampler, input.uv) * draw.tint * input.color;
+        float3 n = normalize(input.normal);
+        if (!facing && draw.options.z > 0.5) { n = -n; }
+        float3 energy = lambert(n, draw.eye.xyz - input.view, float3(1.0), draw.ambient.rgb,
+                                draw.lightDirection, draw.lightColor, draw.direction2, draw.color2,
+                                draw.direction3, draw.color3);
+        return displayColor(float4(color.rgb * energy * 0.318309886, color.a), draw.outputSettings);
+    }
+
     fragment float4 meshFragment(Surface input [[stage_in]], constant Draw &draw [[buffer(1)]],
                                  bool facing [[front_facing]], texture2d<float> image [[texture(0)]],
                                  texture2d<float> ao [[texture(1)]], texture2d<float> sky [[texture(2)]],
@@ -278,14 +333,21 @@ extension Renderer {
             float3 delta = max(abs(dfdx(n)), abs(dfdy(n)));
             float rough = min(max(draw.properties.y, 0.045) + max(max(delta.x, delta.y), delta.z), 1.0);
             float metalness = draw.properties.x;
-            float lod = 5.0 * rough * (2.0 - rough);
-            float3 r = normalize(mix(2.0 * nv * n - v, n, rough * rough * rough * rough));
-            float3 lo = sky.sample(skySampler, environmentUV(r, floor(lod))).rgb;
-            float3 hi = sky.sample(skySampler, environmentUV(r, ceil(lod))).rgb;
-            float3 specular = mix(lo, hi, lod - floor(lod));
-            float3 diffuse = sky.sample(skySampler, environmentUV(n, 5.0)).rgb;
             float2 lookup = clamp(float2(rough, nv) * 16.0, float2(0.5), float2(15.5));
-            float2 dfg = sky.sample(skySampler, (lookup + float2(512.0)) / float2(768.0, 1008.0)).rg;
+            float2 brdfUV = lookup / 16.0;
+            float3 diffuse = draw.ambient.rgb * 0.318309886;
+            // Uniform ambient radiance also contributes to glossy reflections.
+            float3 specular = diffuse;
+            if (draw.options.w > 0.5) {
+                float lod = 5.0 * rough * (2.0 - rough);
+                float3 r = normalize(mix(2.0 * nv * n - v, n, rough * rough * rough * rough));
+                float3 lo = sky.sample(skySampler, environmentUV(r, floor(lod))).rgb;
+                float3 hi = sky.sample(skySampler, environmentUV(r, ceil(lod))).rgb;
+                specular += mix(lo, hi, lod - floor(lod));
+                diffuse += sky.sample(skySampler, environmentUV(n, 5.0)).rgb;
+                brdfUV = (lookup + float2(512.0)) / float2(768.0, 1008.0);
+            }
+            float2 dfg = sky.sample(skySampler, brdfUV).rg;
             float3 dielectric = scattering(float3(0.04), dfg);
             float3 conductor = scattering(color.rgb, dfg);
             float3 reflected = specular * mix(dielectric, conductor, metalness);
@@ -295,13 +357,23 @@ extension Renderer {
             scattered *= occlusion(visibility, color.rgb * (1.0 - metalness));
             reflected *= occlusion(specVisibility, mix(float3(0.04), color.rgb, metalness));
             float3 emission = emissive.sample(emissiveSampler, input.uv).rgb * draw.emission.rgb;
-            color = float4(scattered + reflected + emission, color.a);
+            float3 radiance = scattered + reflected + emission;
+            if (draw.lightColor.w > -1.5) {
+                float3 f0 = mix(float3(0.04), color.rgb, metalness);
+                float3 compensation = float3(1.0) + f0 * (1.0 / max(dfg.x + dfg.y, 0.000001) - 1.0);
+                float3 albedo = color.rgb * (1.0 - metalness);
+                float3 world = draw.eye.xyz - input.view;
+                radiance += directGGX(world, n, v, nv, rough, albedo, f0, compensation, draw.lightDirection, draw.lightColor);
+                radiance += directGGX(world, n, v, nv, rough, albedo, f0, compensation, draw.direction2, draw.color2);
+                radiance += directGGX(world, n, v, nv, rough, albedo, f0, compensation, draw.direction3, draw.color3);
+            }
+            color = float4(radiance, color.a);
         } else if (draw.ambient.w > 0.5) {
             float3 unitNormal = normalize(input.normal);
-            if (!facing && draw.lightDirection.w > 0.5) { unitNormal = -unitNormal; }
-            float3 irradiance = lambert(unitNormal, float3(1.0), draw.ambient.rgb,
-                                        draw.lightDirection.xyz, draw.lightColor.rgb, draw.direction2.xyz,
-                                        draw.color2.rgb, draw.direction3.xyz, draw.color3.rgb);
+            if (!facing && draw.options.z > 0.5) { unitNormal = -unitNormal; }
+            float3 irradiance = lambert(unitNormal, draw.eye.xyz - input.view, float3(1.0), draw.ambient.rgb,
+                                        draw.lightDirection, draw.lightColor, draw.direction2,
+                                        draw.color2, draw.direction3, draw.color3);
             color = float4(color.rgb * irradiance * 0.318309886, color.a);
         }
         return displayColor(color, draw.outputSettings);

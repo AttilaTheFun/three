@@ -90,21 +90,36 @@ enum AppleCapture {
         try report.write(to: url, atomically: true, encoding: .utf8)
     }
 
+    /// Copy the effective settings from the live scene, after validation.
+    struct Settings {
+        var count: Int?
+        var packed = true
+        var shadows = true
+
+        @MainActor
+        func particles(for demo: String, queue: any MTLCommandQueue) throws -> AttractorsDemo? {
+            guard demo == "attractors" else { return nil }
+            return try AttractorsDemo(device: queue.device, format: .rgba8Unorm,
+                                      count: count ?? 262144, packed: packed)
+        }
+    }
+
     static func capture(at directory: String, queue: any MTLCommandQueue, demo: String,
-                        particleCount: Int? = nil) async throws {
+                        settings: Settings = Settings()) async throws {
         let folder = try folder(directory)
         let renderer = try Renderer(device: queue.device)
-        let cube = try CubeDemo(texture: CubeDemo.crate())
-        let model = demo == "tokyo" ? try await ModelDemo(page: nil, tokyo: true) : nil
+        let cube = demo == "cube" ? try CubeDemo(texture: CubeDemo.crate()) : nil
+        let instances = demo == "instances" ? try InstancesDemo(count: settings.count ?? 10000) : nil
+        let lighting = demo == "lighting" ? try LightingDemo() : nil
+        let model = demo == "tokyo" || demo == "glb" ? try await ModelDemo(page: nil, tokyo: demo == "tokyo") : nil
         try model?.prepare(renderer: renderer)
-        let fox = demo == "fox" ? try await FoxDemo(page: nil) : nil
+        let fox = demo == "fox" ? try await FoxDemo(page: nil, shadows: settings.shadows) : nil
         let environment = demo == "environment" ? try await EnvironmentDemo(page: nil) : nil
+        let scatter = demo == "scatter" ? try await ScatterDemo(page: nil) : nil
+        if let scatter, let count = settings.count { scatter.count = count }
         let bloom = demo == "bloom" ? try await BloomDemo(page: nil) : nil
         let terrain = demo == "terrain" ? try TerrainDemo() : nil
-        let attractors = try particleCount.map {
-            try AttractorsDemo(device: queue.device, format: .rgba8Unorm, count: $0, packed: true)
-        }
-        let prefix = model != nil || terrain != nil || attractors != nil || fox != nil || environment != nil || bloom != nil ? demo : "cube"
+        let attractors = try settings.particles(for: demo, queue: queue)
         for time in [0, 1] {
             let target = try RenderTarget.offscreen(queue: queue, width: 512, height: 512)
             guard let command = queue.makeCommandBuffer(), let texture = target.pass.colorAttachments[0].texture else {
@@ -119,6 +134,9 @@ enum AppleCapture {
             } else if let environment {
                 try environment.update(time: Double(time), target: target, renderer: renderer)
                 try renderer.encode(environment.scene, camera: environment.camera, into: target, commandBuffer: command)
+            } else if let scatter {
+                let output = try scatter.prepare(time: Double(time), fixed: true, target: target)
+                try renderer.encode(scatter.scene, camera: scatter.camera, into: output, commandBuffer: command)
             } else if let bloom {
                 if time == 1 { bloom.toggle(.zero) }
                 try bloom.encode(into: target, renderer: renderer, command: command)
@@ -130,16 +148,23 @@ enum AppleCapture {
             } else if let attractors {
                 // Match the initial displayed step, then advance one simulated second.
                 try attractors.encode(into: target, command: command, steps: time == 0 ? 1 : 60)
-            } else {
+            } else if let instances {
+                try instances.prepare(time: Double(time), target: target)
+                try renderer.encode(instances.scene, camera: instances.camera, into: target, commandBuffer: command)
+            } else if let lighting {
+                try renderer.encode(lighting.scene, camera: lighting.camera, into: target, commandBuffer: command)
+            } else if let cube {
                 cube.update(time: Double(time), width: target.width, height: target.height)
                 try renderer.encode(cube.scene, camera: cube.camera, into: target, commandBuffer: command)
+            } else {
+                throw RenderError.invalidTarget("Unsupported capture scene: " + demo)
             }
             let completed = await withCheckedContinuation { result in
                 command.addCompletedHandler { result.resume(returning: $0.status == .completed) }
                 command.commit()
             }
             guard completed else { throw RenderError.commandFailed("GPU capture failed") }
-            try save(texture, to: folder.appendingPathComponent("\(prefix)-\(time).png"))
+            try save(texture, to: folder.appendingPathComponent("\(demo)-\(time).png"))
         }
     }
 

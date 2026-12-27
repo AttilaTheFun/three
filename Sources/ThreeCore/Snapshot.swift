@@ -74,7 +74,10 @@ public struct DrawPacket: Sendable {
     public let geometryKey, materialKey: AssetKey
     public let geometry: GeometryData
     public let texture: TextureSnapshot?
+    /// Backing storage includes inactive records. Only the first
+    /// instanceCount transforms and colors participate in this draw.
     public let instances: [SIMD4<Float>]?
+    public let instanceCount: Int
     public let minimum, maximum: Vector3
     public let clip: Matrix4
     public let mirrored: Bool
@@ -131,6 +134,7 @@ public struct DrawPacket: Sendable {
         depthWrite = material.depthWrite ?? (alphaMode != .blend)
         let batch = mesh as? InstancedMesh
         instances = batch?.records
+        instanceCount = batch?.count ?? 1
         (minimum, maximum) = batch?.localBounds() ?? (geometry.minimum, geometry.maximum)
         let center = (minimum + maximum) * 0.5
         depth = -(modelView * SIMD4(center, 1)).z
@@ -138,7 +142,7 @@ public struct DrawPacket: Sendable {
     }
 
     public var visible: Bool {
-        instances?.isEmpty != true && Frustum(clip).intersects(minimum: minimum, maximum: maximum)
+        instanceCount > 0 && Frustum(clip).intersects(minimum: minimum, maximum: maximum)
     }
 
     static func precedes(_ a: Self, _ b: Self) -> Bool {

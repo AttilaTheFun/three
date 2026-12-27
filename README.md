@@ -24,6 +24,8 @@ Compare [HDR environments](Fixtures/Environment/README.md) with `ISO_THREE_DEMO=
 
 Switch to [Selective bloom](Fixtures/Bloom/README.md) with `ISO_THREE_DEMO=bloom` to try the glow and exposure controls on desktop browsers or native builds. Small browser windows show a compatibility notice.
 
+Choose [Flower scatter](Fixtures/Scatter/README.md) to compare area and UV-weighted placement of 2,000 flowers on a torus knot.
+
 Set `ISO_THREE_DEMO=instances` to run [dynamic instancing](Fixtures/Instances/README.md) or `ISO_THREE_DEMO=lighting` for the orthographic transparency test.
 
 Set `ISO_THREE_DEMO=fox` for [Multiple animations](Fixtures/Fox/README.md). Watch three independently animated foxes or choose a clip to synchronize them.
@@ -36,7 +38,7 @@ Set `ISO_THREE_DEMO=terrain` to explore [terrain raycasting](Examples/Gallery/So
 
 The [Three.js r188 example](https://github.com/mrdoob/three.js/blob/ef8cc6431ec0caea30aa9326dcf5d55d83f77391/examples/webgl_geometry_terrain_raycast.html) uses a random noise slice. This port fixes it at 12.34 for repeatable comparisons, samples the baked 256 × 256 map directly without the canvas grain pass, and uses a solid marker. Run `swift test --package-path Examples/Gallery` on macOS to check the 130,050-triangle grid and reference hits.
 
-Set `ISO_THREE_DEMO=glb` to load an embedded 2 × 2 PNG on a quad. Use `let model = try await GLTFLoader().load(data)` on the main actor and render `model.scene`. The loader accepts GLB 2 files with a single embedded buffer, indexed or non-indexed triangles, float attributes, matrix or TRS transforms, and embedded PNG/JPEG color maps. For non-indexed triangle lists the loader creates sequential indices and computes flat face normals when the file omits them. For the Tokyo subset use `GLTFLoader(shading: .metallicRoughness)`, set a prefiltered environment and play one clip with `AnimationMixer`. The loader rejects required extensions and external resources. The caller supplies the bytes and can override image decoding.
+Set `ISO_THREE_DEMO=glb` to load an embedded 2 × 2 PNG on a quad. Use `let model = try await GLTFLoader().load(data)` on the main actor and render `model.scene`. The loader accepts GLB 2 files with a single embedded buffer, indexed or non-indexed triangles, float attributes, matrix or TRS transforms, and embedded PNG/JPEG color maps. The loader generates flat face normals when the file omits them, splitting shared vertices where faces meet at an angle. Skinned faces without normals use separate corners so folding a joint preserves sharp edges. For the Tokyo subset use `GLTFLoader(shading: .metallicRoughness)`, set a prefiltered environment and play one clip with `AnimationMixer`. The loader rejects required extensions and external resources. The caller supplies the bytes and can override image decoding.
 
 ## Run the website
 
@@ -102,8 +104,8 @@ Reuse a renderer on one device. Import `ThreeIsomer` to construct `try RenderTar
 | Cameras | Perspective with vertical FOV in degrees, orthographic, automatic projection updates |
 | Geometry | Indexed triangles, box or typed vertices, explicit 40-byte GPU layout |
 | Materials | Textured basic and Lambert diffuse, alpha masking, object-level back-to-front blending |
-| Lighting | Lambert shading with ambient and up to three directional lights, linear RGB |
-| Standard materials | Prefiltered environment, scalar roughness and metalness, emissive and occlusion maps, optional ACES filmic tone mapping. No direct lights or normal maps for this material |
+| Lighting | Ambient light plus up to three directional or point lights in total, in linear RGB. Lambert and standard materials share this limit |
+| Standard materials | Prefiltered environment, scalar roughness and metalness, emissive and occlusion maps, optional ACES filmic tone mapping. Direct lighting uses a GGX specular lobe. Normal maps are unsupported |
 | Animation | One glTF clip at a time, linear translation and scale, spherical quaternion interpolation, CPU skinning with four weights per vertex |
 | Instances | Indexed batches with per-instance color, transforms and picking |
 | Picking | Raycaster from normalized screen coordinates, optional recursive traversal |
