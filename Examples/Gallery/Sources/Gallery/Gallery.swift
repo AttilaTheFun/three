@@ -25,6 +25,7 @@ final class GalleryScene {
     // including when the Metal device becomes ready after the controls appear.
     var particlesPaused = true
     private(set) var terrain: TerrainDemo?
+    private(set) var environmentDemo: EnvironmentDemo?
     private var lighting: LightingDemo?
     private(set) var fox: FoxDemo?
     private var benchmarkFrame = 0
@@ -52,7 +53,7 @@ final class GalleryScene {
     var interactive: Bool { demo == "tokyo" && environment["ISO_THREE_TIME"] == nil }
     var showsControls: Bool { environment["ISO_THREE_POSTER"] != "1" }
     var showModel: Bool {
-        demo == "tokyo" || demo == "glb" || demo == "fox"
+        demo == "tokyo" || demo == "glb" || demo == "fox" || demo == "environment"
     }
 
     func load(page: URL?, done: @escaping @MainActor () -> Void) {
@@ -66,6 +67,9 @@ final class GalleryScene {
                 if demo == "fox" {
                     fox = try await FoxDemo(page: page, shadows: environment["ISO_THREE_SHADOWS"] != "0")
                     fox?.paused = showsPicker
+                } else if demo == "environment" {
+                    environmentDemo = try await EnvironmentDemo(page: page)
+                    environmentDemo?.paused = showsPicker
                 } else {
                     model = try await ModelDemo(page: page, tokyo: demo == "tokyo")
                 }
@@ -204,6 +208,12 @@ final class GalleryScene {
             let fixed = environment["ISO_THREE_BENCHMARK"] == "1"
             try fox.update(time: fixed ? Double(benchmarkFrame) / 60 : time, target: target)
             guard try renderer.render(fox.scene, camera: fox.camera, into: target) else { return }
+            if fixed { benchmarkFrame += 1 }
+        }
+        else if let demo = environmentDemo, let renderer {
+            let fixed = environment["ISO_THREE_BENCHMARK"] == "1"
+            try demo.update(time: fixed ? Double(benchmarkFrame) / 60 : time, target: target, renderer: renderer)
+            guard try renderer.render(demo.scene, camera: demo.camera, into: target) else { return }
             if fixed { benchmarkFrame += 1 }
         }
         else if let model, let renderer {

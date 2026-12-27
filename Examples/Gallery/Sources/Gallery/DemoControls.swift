@@ -12,6 +12,7 @@ extension View {
                 scene.attractors?.orbit([Float(d.width), Float(d.height)], ended: false)
                 scene.terrain?.orbit([Float(d.width), Float(d.height)], ended: false)
                 scene.fox?.orbit([Float(d.width), Float(d.height)], ended: false)
+                scene.environmentDemo?.orbit([Float(d.width), Float(d.height)], ended: false)
             }
             .onEnded { value in
                 let d = value.translation
@@ -19,6 +20,7 @@ extension View {
                 scene.attractors?.orbit([Float(d.width), Float(d.height)], ended: true)
                 scene.terrain?.orbit([Float(d.width), Float(d.height)], ended: true)
                 scene.fox?.orbit([Float(d.width), Float(d.height)], ended: true)
+                scene.environmentDemo?.orbit([Float(d.width), Float(d.height)], ended: true)
                 // The DOM host supplies translation only. A zero size selects
                 // the center ray, as does releasing an orbit on Apple.
                 if abs(d.width) < 3, abs(d.height) < 3, size.width > 0, size.height > 0 {
@@ -35,12 +37,14 @@ extension View {
                 scene.attractors?.magnify(Float($0), ended: false)
                 scene.terrain?.magnify(Float($0), ended: false)
                 scene.fox?.magnify(Float($0), ended: false)
+                scene.environmentDemo?.magnify(Float($0), ended: false)
             }
             .onEnded {
                 scene.model?.magnify(Float($0), ended: true)
                 scene.attractors?.magnify(Float($0), ended: true)
                 scene.terrain?.magnify(Float($0), ended: true)
                 scene.fox?.magnify(Float($0), ended: true)
+                scene.environmentDemo?.magnify(Float($0), ended: true)
             }
         return contentShape(Rectangle()).gesture(orbit.simultaneously(with: zoom))
     }
@@ -96,6 +100,8 @@ struct InteractiveDemo<Surface: View>: View {
                     ParticleControls(scene: scene)
                 } else if let fox = scene.fox {
                     FoxControls(demo: fox)
+                } else if let demo = scene.environmentDemo {
+                    EnvironmentControls(demo: demo)
                 } else {
                     TerrainControls(scene: scene)
                 }

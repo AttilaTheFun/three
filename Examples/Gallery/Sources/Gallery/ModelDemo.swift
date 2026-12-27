@@ -6,7 +6,11 @@ enum GalleryAssets {
     /// The two vertically stacked PNG planes are the low and high bytes of
     /// the RGB half-float values. The background uses a separate, sharper map.
     static func daylight(page: URL?) async throws -> [UInt8] {
-        let image = try await DecodedImage(data: load("Daylight.png", page: page))
+        try await environment("Daylight.png", page: page)
+    }
+
+    static func environment(_ name: String, page: URL?) async throws -> [UInt8] {
+        let image = try await DecodedImage(data: load(name, page: page))
         guard image.width == 768, image.height == 2016 else { throw AssetError.invalidDimension }
         let size = image.pixels.count / 2
         var result = [UInt8](repeating: 0, count: size * 2)
