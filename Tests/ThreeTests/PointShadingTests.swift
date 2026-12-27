@@ -38,6 +38,20 @@ import Three
     let far = try await red(2.5)
     #expect(abs(near - 153) <= 1)
     #expect(abs(far - 80) <= 1)
+
+    // Changing the material in place must switch between the opaque
+    // Lambert pipeline and the one that performs the alpha test.
+    box.material.alphaMode = .mask(cutoff: 0.5)
+    box.material.opacity = 0.25
+    let discarded = try await red(1.5)
+    #expect(discarded == 0)
+    box.material.opacity = 1
+    let masked = try await red(1.5)
+    #expect(abs(masked - near) <= 1)
+    box.material.alphaMode = .opaque
+    let opaque = try await red(1.5)
+    #expect(opaque == near)
+
     lamp.decay = 0
     let steady = try await red(2.5)
     #expect(steady == near)
