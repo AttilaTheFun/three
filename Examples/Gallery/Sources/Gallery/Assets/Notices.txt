@@ -248,3 +248,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Fox, distributed unchanged in GLB format
+https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/Fox
+Model by PixelMannen (2014), CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+Rigging and animation © 2014 tomkranis and glTF conversion © 2017 @AsoboStudio and @scurest, CC BY 4.0
+https://creativecommons.org/licenses/by/4.0/

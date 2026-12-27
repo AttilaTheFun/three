@@ -99,3 +99,49 @@ import Three
         }
     }
 }
+
+@Test @MainActor func clonedSkinStreams() async throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let queue = try #require(device.makeCommandQueue())
+    let renderer = try Renderer(device: device)
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    let data = try Data(contentsOf: root.appendingPathComponent("Examples/Gallery/Sources/Gallery/Assets/Tokyo.glb"))
+    let source = try await GLTFLoader().load(data)
+    let camera = OrthographicCamera()
+    camera.position.z = 2
+    let scene = Scene()
+    let mixers = try [source.clone(), source.clone()].map { AnimationMixer($0) }
+    var meshes = [Mesh]()
+    for mixer in mixers {
+        try mixer.play()
+        let primitive = try #require(mixer.model.nodes[8].children.first as? Mesh)
+        let copy = Mesh(geometry: primitive.geometry, material: MeshBasicMaterial())
+        scene.add(copy)
+        meshes.append(copy)
+    }
+
+    let size = meshes[0].geometry.data.vertexCount * GeometryData.stride
+    let indices = meshes[0].geometry.data.indices.count * 4
+    for frame in 0..<3 {
+        for (i, mixer) in mixers.enumerated() {
+            try mixer.setTime(Double(i + frame))
+            let geometry = meshes[i].geometry.data
+            let extent = geometry.maximum - geometry.minimum
+            let scale = 0.75 / max(1, extent.max())
+            meshes[i].scale = Vector3(repeating: scale)
+            meshes[i].position = (geometry.minimum + geometry.maximum) * (-0.5 * scale)
+            meshes[i].position.x += i == 0 ? -0.5 : 0.5
+        }
+        let target = try RenderTarget.offscreen(queue: queue, width: 64, height: 64)
+        let command = try #require(queue.makeCommandBuffer())
+        try renderer.encode(scene, camera: camera, into: target, commandBuffer: command)
+        #expect(renderer.drawCount == 2)
+        #expect(renderer.uploadedBytes == 2 * (size + (frame == 0 ? indices : 0)))
+        let completed = await withCheckedContinuation { done in
+            command.addCompletedHandler { done.resume(returning: $0.status == .completed) }
+            command.commit()
+        }
+        try #require(completed)
+    }
+}

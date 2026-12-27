@@ -9,6 +9,7 @@ struct Skin {
     let joints: [Object3D]
     let inverseBind: [Matrix4]
     let weights: [Weight]
+    let generateFaceNormals: Bool
 
     func update() throws {
         guard let inverse = mesh.matrixWorld.invertedAffine() else { throw GLTFError.malformed("Skin transform") }
@@ -23,11 +24,12 @@ struct Skin {
             for lane in 0..<4 where w.values[lane] != 0 {
                 let matrix = palette[Int(w.indices[lane])]
                 p += (matrix * position) * w.values[lane]
-                n += (matrix * normal) * w.values[lane]
+                if !generateFaceNormals { n += (matrix * normal) * w.values[lane] }
             }
-            vertices.append(Vertex(p.xyz, normal: normalized(n.xyz),
+            vertices.append(Vertex(p.xyz, normal: generateFaceNormals ? normal.xyz : normalized(n.xyz),
                                    uv: [data[offset+6], data[offset+7]], uv1: [data[offset+8], data[offset+9]]))
         }
+        if generateFaceNormals { try Vertex.setFaceNormals(&vertices) }
         mesh.geometry.data = try GeometryData(vertices: vertices, indices: bind.indices)
     }
 }
@@ -59,7 +61,9 @@ extension GLB {
                 guard w.sum().isFinite, w.sum() > 0 else { throw GLTFError.malformed("Skin weights") }
                 return .init(indices: joint, values: w / w.sum())
             }
-            return Skin(mesh: mesh, bind: bind, joints: joints, inverseBind: inverse, weights: entries)
+            let flat = primitive.indices == nil && primitive.attributes["NORMAL"] == nil
+            return Skin(mesh: mesh, bind: bind, joints: joints, inverseBind: inverse,
+                        weights: entries, generateFaceNormals: flat)
         }
     }
 }

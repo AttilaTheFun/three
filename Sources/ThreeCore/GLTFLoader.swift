@@ -14,6 +14,8 @@ public struct GLTF {
     public func updateSkins() throws {
         guard !skins.isEmpty else { return }
         scene.updateMatrixWorld()
+        // Animation tracks can target joints outside the selected scene.
+        for node in nodes where node.parent == nil { node.updateMatrixWorld() }
         for skin in skins { try skin.update() }
     }
 }
@@ -204,13 +206,7 @@ extension GLB {
             // A non-indexed triangle list has three unique corners per face.
             // Preserve their order so skin weights still index the same vertices.
             if indices == nil, normals == nil {
-                for i in stride(from: 0, to: positions.count - 2, by: 3) {
-                    if i.isMultiple(of: 4096) { try Task.checkCancellation() }
-                    let a = vertices[i].position
-                    let normal = normalized(cross(vertices[i + 1].position - a, vertices[i + 2].position - a))
-                    if normal == .zero { continue } // Retain the finite fallback on degenerate triangles.
-                    for j in i...i + 2 { vertices[j].normal = normal }
-                }
+                try Vertex.setFaceNormals(&vertices)
             }
             let list = try (0..<indexCount).map { i in
                 if i.isMultiple(of: 4096) { try Task.checkCancellation() }

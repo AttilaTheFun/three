@@ -19,6 +19,19 @@ public struct Vertex: Equatable, Sendable {
         self.uv = uv
         self.uv1 = uv1 ?? uv
     }
+
+    /// A non-indexed list has three distinct vertices per triangle. Compute
+    /// each face from its current positions, retaining finite fallback values
+    /// if a pose happens to collapse a triangle.
+    static func setFaceNormals(_ vertices: inout [Vertex]) throws {
+        for i in stride(from: 0, to: vertices.count - 2, by: 3) {
+            if i.isMultiple(of: 4096) { try Task.checkCancellation() }
+            let a = vertices[i].position
+            let normal = normalized(cross(vertices[i + 1].position - a, vertices[i + 2].position - a))
+            if normal == .zero { continue }
+            for j in i...i + 2 { vertices[j].normal = normal }
+        }
+    }
 }
 
 /// Vertex attributes and triangle indices packed for rendering. Each group of three indices

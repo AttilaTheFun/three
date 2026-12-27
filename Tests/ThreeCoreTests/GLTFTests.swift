@@ -165,3 +165,62 @@ private func changing(vertices: [Float] = [], _ edit: (inout [String: Any]) -> V
     #expect(degenerate.packed.allSatisfy { $0.isFinite })
     await #expect(throws: GLTFError.self) { try await loader.load(triangles(Array(positions.prefix(12)))) }
 }
+
+@Test @MainActor func independentAnimationClones() async throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    let data = try Data(contentsOf: root.appendingPathComponent("Examples/Gallery/Sources/Gallery/Assets/Tokyo.glb"))
+    let source = try await GLTFLoader().load(data)
+    let owner = Group()
+    owner.add(source.scene)
+    let mixer = AnimationMixer(source)
+    try mixer.play()
+    try mixer.setTime(1)
+    let original = try #require(source.nodes[8].children.first as? Mesh)
+    let pose = original.geometry.data.packed
+    let before = source.nodes.map(\.matrixWorld)
+    let a = try source.clone(), b = try source.clone()
+    #expect(a.scene.parent == nil && source.scene.parent === owner)
+    #expect(a.nodes.map(\.name) == source.nodes.map(\.name))
+    #expect(zip(source.nodes, a.nodes).allSatisfy { $0 !== $1 })
+    let first = try #require(a.nodes[8].children.first as? Mesh)
+    let second = try #require(b.nodes[8].children.first as? Mesh)
+    #expect(first.geometry !== original.geometry && first.geometry !== second.geometry)
+    #expect(first.material === original.material && first.material === second.material)
+    #expect(first.geometry.data.packed == pose && second.geometry.data.packed == pose)
+    let aMixer = AnimationMixer(a), bMixer = AnimationMixer(b)
+    try aMixer.play()
+    let sample = first.geometry.data.packed
+    #expect(sample != pose && second.geometry.data.packed == pose)
+    try bMixer.play()
+    try bMixer.setTime(2)
+    #expect(second.geometry.data.packed != sample)
+    #expect(first.geometry.data.packed == sample)
+    #expect(original.geometry.data.packed == pose)
+    #expect(source.nodes.map(\.matrixWorld) == before)
+
+    // A skeleton can live outside the selected scene. Its root and all
+    // descendants must follow subsequent poses in each clone.
+    b.nodes[6].removeFromParent()
+    let detached = try b.clone()
+    let deformed = try #require(detached.nodes[8].children.first as? Mesh)
+    let initial = deformed.geometry.data.position(at: 0)
+    detached.nodes[6].position.x += 5
+    try detached.updateSkins()
+    #expect(abs(deformed.geometry.data.position(at: 0).x - initial.x - 5) < 0.001)
+    #expect(b.nodes[6].position.x != detached.nodes[6].position.x)
+}
+
+@Test @MainActor func cloneUnselectedNodes() async throws {
+    let bytes = try changing { $0["scenes"] = [["nodes": [Int]()]] }
+    let model = try await GLTFLoader().load(bytes)
+    let copy = try model.clone()
+    #expect(copy.scene.children.isEmpty)
+    #expect(copy.nodes[0] !== model.nodes[0])
+    #expect(copy.nodes[1].parent === copy.nodes[0])
+    let original = try #require(model.nodes[1].children.first as? Mesh)
+    let replica = try #require(copy.nodes[1].children.first as? Mesh)
+    #expect(original.geometry === replica.geometry)
+    model.scene.add(OrthographicCamera())
+    #expect(throws: GLTFError.self) { try model.clone() }
+}
