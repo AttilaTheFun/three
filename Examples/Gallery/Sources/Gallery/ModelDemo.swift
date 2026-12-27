@@ -3,14 +3,14 @@ import Metal
 import Three
 
 enum GalleryAssets {
-    /// The two vertically stacked PNG planes are the low and high bytes of
-    /// the RGB half-float values. The background uses a separate, sharper map.
-    static func daylight(page: URL?) async throws -> [UInt8] {
-        try await environment("Daylight.png", page: page)
+    static func environment(_ name: String, page: URL?) async throws -> [UInt8] {
+        try await decodeEnvironment(load(name, page: page))
     }
 
-    static func environment(_ name: String, page: URL?) async throws -> [UInt8] {
-        let image = try await DecodedImage(data: load(name, page: page))
+    /// The two vertically stacked PNG planes are the low and high bytes of
+    /// the RGB half-float values. The background uses a separate, sharper map.
+    static func decodeEnvironment(_ data: Data) throws -> [UInt8] {
+        let image = try DecodedImage(data: data)
         guard image.width == 768, image.height == 2016 else { throw AssetError.invalidDimension }
         let size = image.pixels.count / 2
         var result = [UInt8](repeating: 0, count: size * 2)
@@ -109,18 +109,21 @@ final class ModelDemo {
 
     init(page: URL?, tokyo: Bool, inline: Bool = false) async throws {
         self.inline = inline
+        // Overlap the requests, then decode one image at a time.
+        async let daylightData = tokyo ? GalleryAssets.load("Daylight.png", page: page) : nil
+        async let skyData = tokyo && !inline ? GalleryAssets.load("Sky.png", page: page) : nil
         let data = try await GalleryAssets.load(tokyo ? "Tokyo.glb" : "Swatches.glb", page: page)
         model = try await GLTFLoader(shading: tokyo ? .metallicRoughness : .baseColor).load(data)
         if tokyo {
-            environment = try await GalleryAssets.daylight(page: page)
+            environment = try await daylightData.map(GalleryAssets.decodeEnvironment)
             camera = PerspectiveCamera(fov: 40, near: 1, far: 100)
             camera.position = [5, 2, 8]
             camera.lookAt([0, 0.7, 0])
             model.scene.position = [1, 1, 0]
             model.scene.scale = Vector3(repeating: 0.01)
             // On the website the scene shares the page background.
-            if !inline {
-                let image = try await DecodedImage(data: GalleryAssets.load("Sky.png", page: page))
+            if let skyData = try await skyData {
+                let image = try DecodedImage(data: skyData)
                 let skyMaterial = SkyMaterial()
                 skyMaterial.map = try Texture(width: image.width, height: image.height, rgba: image.pixels)
                 let sky = Mesh(geometry: BoxGeometry(8000, 8000, 8000), material: skyMaterial)

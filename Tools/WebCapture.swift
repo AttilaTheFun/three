@@ -507,7 +507,35 @@ func capture(url: String, output: String, reference: String? = nil, center: [UIn
         "cmd": "Emulation.setDeviceMetricsOverride",
         "params": ["width": size, "height": size, "deviceScaleFactor": 1, "mobile": false] as [String: Any],
     ])
+    let tokyoProof = url.hasSuffix("?ISO_THREE_PROOF=1")
+    if tokyoProof {
+        // Hold asset responses until all three requests arrive. A serial loader
+        // cannot draw the proof frame, even on a fast local connection.
+        _ = try request(root + "/goog/cdp/execute", [
+            "cmd": "Page.addScriptToEvaluateOnNewDocument",
+            "params": ["source": """
+                const pending = new Set(["Tokyo.glb", "Daylight.png", "Sky.png"]);
+                const ready = Promise.withResolvers();
+                window.tokyoRequests = ready.promise;
+                const original = window.fetch;
+                window.fetch = async function(input, ...options) {
+                    const response = original.call(this, input, ...options);
+                    const asset = new URL(input.url ?? input, location.href).pathname.split("/").pop();
+                    if (pending.delete(asset)) {
+                        if (!pending.size) ready.resolve();
+                        await ready.promise;
+                    }
+                    return response;
+                };
+                """],
+        ])
+    }
     _ = try request(root + "/url", ["url": url])
+    if tokyoProof {
+        _ = try request(root + "/execute/async", [
+            "script": "window.tokyoRequests.then(arguments[0])", "args": [],
+        ])
+    }
     let benchmark = url.contains("=instances") && url.contains("ISO_THREE_COUNT=")
     var benchmarkFinished = false
     for _ in 0..<(benchmark ? 120 : 30) {
@@ -533,7 +561,7 @@ func capture(url: String, output: String, reference: String? = nil, center: [UIn
         if poster {
             let middle = pixel(size / 2, size / 2)
             if clear[0] > 180 && clear[0] < 250 && middle != clear && middle[0] < 160 { return }
-        } else if url.hasSuffix("?ISO_THREE_PROOF=1") {
+        } else if tokyoProof {
             let dom = try request(root + "/execute/sync", ["script": "return document.body.innerText", "args": []])
             if let labels = dom as? String, labels.contains("Glen Fox"),
                clear[0] > 180 && clear[0] < 250 && near != clear && near[0] < 160 { return }
