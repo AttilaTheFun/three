@@ -88,7 +88,10 @@ Times are milliseconds since navigation start. Keep these milestones distinct.
   Wasm response on a cold visit and one cache hit on a warm visit. Inspect
   partial misses and any `failedRequests`, including cancellations, separately.
 - `wasm` records compile and instantiate spans including synchronous child
-  module joins. Streaming overlaps download. `sync` records blocking XHRs.
+  module joins. Streaming overlaps download. `sync` records each blocking
+  XHR's URL, send start, send end and caller stack. The interval excludes
+  stack formatting, byte conversion and subsequent compilation. Keep the
+  exact Wasm files for any run that reached a synchronous call site.
   `wasmCapacity` measures linear memory capacity in bytes, not resident memory.
 - `marks.sceneSubmit` is the first indexed submission with a connected canvas.
   `queueDone` is a completion notification for work submitted through that

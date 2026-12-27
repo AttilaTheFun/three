@@ -77,7 +77,17 @@
         const start = now();
         try { return send.apply(this, args); }
         finally {
-            if (blocking.has(this)) sync.push([blocking.get(this), start, now()]);
+            if (blocking.has(this)) {
+                // Preserve the Wasm call site for the split profile. Stop the
+                // blocking timer before asking V8 to format the stack.
+                const end = now(), limit = Error.stackTraceLimit;
+                try {
+                    Error.stackTraceLimit = 48;
+                    sync.push([blocking.get(this), start, end, new Error().stack]);
+                } finally {
+                    Error.stackTraceLimit = limit;
+                }
+            }
         }
     };
 
