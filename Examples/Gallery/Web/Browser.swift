@@ -211,7 +211,7 @@ struct BrowserPage: View {
                 TokyoPreview(site: site, side: side, visible: true, ink: ink, dark: scheme == .dark, compact: compact)
             } else if example.id == "bloom" {
                 BloomPreview(viewport: viewport) {
-                    ExampleSurface(id: example.id, page: site.url("app/"), side: side)
+                    ExampleSurface(id: example.id, page: site.url("app/"))
                 }
                 .frame(width: side, height: side).cornerRadius(18)
             } else {
