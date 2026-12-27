@@ -1,10 +1,14 @@
 **Littlest Tokyo** now runs directly on [Three’s homepage](https://attilathefun.github.io/three/). Drag to orbit, zoom in on the shops, or pause as the tram passes. The same Swift scene and Metal shaders run on Apple Metal and Isomer’s WebGPU backend. With Reduce Motion enabled, choose **Play** to start the animation.
 
+Three 0.1.3 lost much of the Tokyo scene on at least one Android phone, a Pixel 3a with an Adreno 615 GPU. This release fixes the missing roofs, walls and tram by using the GPU’s vertex attributes for mesh data.
+
+The Tokyo model is 23% smaller in a gzip-compressed download. Three reuses vertex buffers as the animation plays and skips skinning when the pose stays the same.
+
 ## Explore Three in Swift
 
 - [Quick Start](https://attilathefun.github.io/three/quick-start/) walks through a textured cube with highlighted Swift code from the gallery.
 - [Documentation](https://attilathefun.github.io/three/documentation/) combines five guides with searchable API declarations from the Swift symbol graphs.
-- [Examples](https://attilathefun.github.io/three/examples/) lets you switch between Tokyo, the cube, 10,000 instances, lighting and blending, and an embedded GLB.
+- [Examples](https://attilathefun.github.io/three/examples/) opens the same seven scenes as the native gallery. Try picking a point on the terrain or watching three attractors pull 262,144 particles through space.
 
 The site uses Isomer’s DOM renderer for text and controls and MetalView for each live scene. Its initial HTML comes from the same Swift views. Three now supports multisampled render targets, and Bazel builds the gallery for Apple devices and the web.
 
