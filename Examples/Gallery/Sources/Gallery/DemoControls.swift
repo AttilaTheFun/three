@@ -105,27 +105,38 @@ struct InteractiveDemo<Surface: View>: View {
             }
             .ignoresSafeArea()
             #endif
-            if scene.showsPicker {
-                if scene.demo == "attractors" {
-                    ParticleControls(scene: scene)
-                } else if let fox = scene.fox {
-                    FoxControls(demo: fox)
-                } else if let demo = scene.environmentDemo {
-                    EnvironmentControls(demo: demo)
-                } else if let demo = scene.scatter {
-                    GeometryReader { proxy in
-                        let wide = proxy.size.width >= 720
-                        ScatterControls(demo: demo)
-                            .padding(.horizontal, wide ? 16 : 0)
-                            .frame(maxWidth: .infinity, alignment: wide ? .trailing : .center)
-                    }
-                    .frame(height: 108)
-                } else if let demo = scene.bloom {
-                    BloomControls(demo: demo)
-                } else {
-                    TerrainControls(scene: scene)
-                }
+            if !inline && scene.showsPicker {
+                DemoControls(scene: scene)
             }
+        }
+    }
+}
+
+/// The inline phone layout places these below the square, leaving the
+/// whole scene visible even with the material controls open.
+struct DemoControls: View {
+    let scene: GalleryScene
+    var narrow = false
+
+    @ViewBuilder var body: some View {
+        if scene.demo == "attractors" {
+            ParticleControls(scene: scene)
+        } else if let fox = scene.fox {
+            FoxControls(demo: fox, narrow: narrow)
+        } else if let demo = scene.environmentDemo {
+            EnvironmentControls(demo: demo)
+        } else if let demo = scene.scatter {
+            GeometryReader { proxy in
+                let wide = proxy.size.width >= 720
+                ScatterControls(demo: demo)
+                    .padding(.horizontal, wide ? 16 : 0)
+                    .frame(maxWidth: .infinity, alignment: wide ? .trailing : .center)
+            }
+            .frame(height: 108)
+        } else if let demo = scene.bloom {
+            BloomControls(demo: demo)
+        } else {
+            TerrainControls(scene: scene)
         }
     }
 }
@@ -149,25 +160,60 @@ struct PlaybackButton: View {
 
 private struct ParticleControls: View {
     let scene: GalleryScene
-    @State private var spin: Float = 2.75
+    @State private var settings = AttractorsDemo.Settings()
+    @State private var expanded = false
 
-    private func changeSpin(_ delta: Float) {
-        spin = min(10, max(0, spin + delta))
-        scene.attractors?.spin = spin
+    private func parameter(_ name: String, _ value: Binding<Double>, _ range: ClosedRange<Double>,
+                           step: Double, power: Bool = false) -> some View {
+        HStack(spacing: 6) {
+            Text(name).frame(width: 80, alignment: .leading)
+            Slider(value: Binding(get: { value.wrappedValue }, set: {
+                value.wrappedValue = min(range.upperBound, max(range.lowerBound, ($0 / step).rounded() * step))
+            }), in: range)
+            .frame(width: 106, height: 32)
+            .accessibilityLabel(Text(name))
+            Text(power ? "1e" + String(Int(value.wrappedValue)) : String(Float(value.wrappedValue)))
+                .font(.system(size: 12, design: .monospaced))
+                .frame(width: 48, alignment: .trailing)
+        }
     }
 
     var body: some View {
-        HStack(spacing: 4) {
-            galleryControl("arrow.counterclockwise", "Reset particles") { scene.attractors?.needsReset = true }
-            galleryControl("minus", "Decrease spin") { changeSpin(-0.25) }
-            Text("Spin " + String(spin)).font(.system(size: 14, weight: .semibold))
-            galleryControl("plus", "Increase spin") { changeSpin(0.25) }
-            PlaybackButton { scene.particlesPaused = $0 }
+        VStack(spacing: 0) {
+            if expanded {
+                parameter("Attractor", $settings.attractorMassExponent, 1...10, step: 1, power: true)
+                parameter("Particle", $settings.particleMassExponent, 1...10, step: 1, power: true)
+                parameter("Speed cap", $settings.maxSpeed, 0...10, step: 0.01)
+                parameter("Damping", $settings.damping, 0...0.1, step: 0.001)
+                parameter("Volume", $settings.extent, 0.1...20, step: 0.01)
+                parameter("Size", $settings.size, 0...100, step: 1)
+            }
+            HStack(spacing: 0) {
+                galleryControl("arrow.counterclockwise", "Reset particles") {
+                    settings = AttractorsDemo.Settings()
+                    scene.attractors?.needsReset = true
+                }
+                galleryControl("minus", "Decrease spin") { settings.spin = max(0, settings.spin - 0.25) }
+                Button(action: { expanded.toggle() }) {
+                    HStack(spacing: 3) {
+                        Text("Spin " + String(settings.spin)).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                        Image(systemName: expanded ? "chevron.down" : "chevron.up")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .frame(width: 80, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(expanded ? "Hide particle settings" : "Edit particle settings"))
+                galleryControl("plus", "Increase spin") { settings.spin = min(10, settings.spin + 0.25) }
+                PlaybackButton { scene.particlesPaused = $0 }
+            }
         }
+        .onChange(of: settings) { _, value in scene.particleSettings = value }
+        .font(.system(size: 13, weight: .semibold))
         .foregroundColor(.white)
         .padding(6)
         .background(RoundedRectangle(cornerRadius: 20).fill(Color(red: 0.10, green: 0.10, blue: 0.14).opacity(0.94)))
-        .padding(.bottom, 16)
+        .padding(.bottom, 12)
     }
 }
 
@@ -189,6 +235,7 @@ private struct TerrainControls: View {
 
 private struct FoxControls: View {
     let demo: FoxDemo
+    let narrow: Bool
     @State private var selected: Int?
 
     private func mode(_ title: String, _ index: Int?) -> some View {
@@ -216,13 +263,16 @@ private struct FoxControls: View {
                     mode(demo.clips[index], index)
                 }
                 PlaybackButton { demo.paused = $0 }
-                galleryControl("arrow.counterclockwise", "Reset view") { demo.reset() }
+                if !narrow { galleryControl("arrow.counterclockwise", "Reset view") { demo.reset() } }
             }
-            Link("Fox · PixelMannen & tomkranis · Credits ↗",
-                 destination: URL(string: "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Fox")!)
-                .font(.system(size: 11, weight: .medium))
-                .tint(.white)
-                .padding(.bottom, 5)
+            HStack(spacing: 6) {
+                Link(narrow ? "Fox · PixelMannen & tomkranis ↗" : "Fox · PixelMannen & tomkranis · Credits ↗",
+                     destination: URL(string: "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Fox")!)
+                    .font(.system(size: 11, weight: .medium))
+                    .tint(.white)
+                    .padding(.bottom, narrow ? 0 : 5)
+                if narrow { galleryControl("arrow.counterclockwise", "Reset view") { demo.reset() } }
+            }
         }
         .foregroundColor(.white)
         .padding(6)

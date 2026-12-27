@@ -24,6 +24,9 @@ final class GalleryScene {
     // Keep the seed pose until the controls read the user's motion preference,
     // including when the Metal device becomes ready after the controls appear.
     var particlesPaused = true
+    var particleSettings = AttractorsDemo.Settings() {
+        didSet { attractors?.settings = particleSettings }
+    }
     private(set) var terrain: TerrainDemo?
     private(set) var environmentDemo: EnvironmentDemo?
     private var lighting: LightingDemo?
@@ -151,6 +154,7 @@ final class GalleryScene {
                 }
                 attractors = try AttractorsDemo(device: frame.device, format: frame.texture.pixelFormat,
                                                 count: count, packed: environment["ISO_THREE_BATCH"] != "1")
+                attractors?.settings = particleSettings
             } else if showModel {
                 renderer = try Renderer(device: frame.device)
             } else if demo == "instances" {

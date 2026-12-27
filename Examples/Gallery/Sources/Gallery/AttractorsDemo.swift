@@ -12,7 +12,27 @@ final class AttractorsDemo {
     // software WebGPU. The final batch clips any unused quads.
     private let batch: Int
     var paused = false
-    var spin: Float = 2.75
+    struct Settings: Equatable {
+        var spin = 2.75
+        var attractorMassExponent = 7.0
+        var particleMassExponent = 4.0
+        var maxSpeed = 8.0
+        var damping = 0.1
+        var extent = 8.0
+        var size = 8.0 // Thousandths of a scene unit.
+
+        var dynamics: SIMD4<Float> {
+            // Precompute the shared mass factor. The per-particle multiplier
+            // stays in positions.w with the same sign as the TSL expression.
+            let exponent = Int(attractorMassExponent.rounded() + particleMassExponent.rounded()) - 11
+            return [Float(spin), Float(6.67 * pow(10.0, Double(exponent))), Float(maxSpeed), Float(1 - damping)]
+        }
+    }
+
+    var settings = Settings() {
+        didSet { dynamics = settings.dynamics }
+    }
+    private var dynamics = Settings().dynamics
     var needsReset = true
     private let initialize, advance: any MTLComputePipelineState
     private let output: LinearOutput
@@ -81,8 +101,8 @@ final class AttractorsDemo {
         encoder.setBuffer(positions, offset: 0, index: 0)
         encoder.setBuffer(velocities, offset: 0, index: 1)
         if pipeline === advance {
-            var strength = spin
-            encoder.setBytes(&strength, length: 4, index: 2)
+            var parameters = (dynamics, SIMD4<Float>(Float(settings.extent), 0, 0, 0))
+            withUnsafeBytes(of: &parameters) { encoder.setBytes($0.baseAddress!, length: $0.count, index: 2) }
         }
         encoder.dispatchThreads(MTLSize(width: count, height: 1, depth: 1),
                                 threadsPerThreadgroup: MTLSize(width: 64, height: 1, depth: 1))
@@ -139,7 +159,9 @@ final class AttractorsDemo {
         encoder.setRenderPipelineState(particles)
         encoder.setVertexBuffer(positions, offset: 0, index: 0)
         encoder.setVertexBuffer(velocities, offset: 0, index: 1)
-        var matrices = (view, camera.projectionMatrix, SIMD4<UInt32>(UInt32(count), UInt32(batch), 0, 0))
+        let layout = SIMD4<UInt32>(UInt32(count), UInt32(batch), 0, 0)
+        let appearance = SIMD4<Float>(Float(settings.size / 1000), Float(settings.maxSpeed), 0, 0)
+        var matrices = (view, camera.projectionMatrix, layout, appearance)
         withUnsafeBytes(of: &matrices) { encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) }
         encoder.drawIndexedPrimitives(type: .triangle, indexCount: 6 * batch, indexType: .uint16,
             indexBuffer: indices, indexBufferOffset: 0, instanceCount: (count + batch - 1) / batch)
@@ -172,29 +194,34 @@ final class AttractorsDemo {
 
     float3 attraction(float3 offset, float3 axis, float mass, float spin) {
         float r2 = max(dot(offset, offset), 0.00000001);
-        float strength = 6.67 * mass / r2;
+        float strength = mass / r2;
         return (offset / sqrt(r2) + cross(axis, offset) * spin) * strength;
     }
 
+    struct Parameters { float4 dynamics; float4 volume; };
+
     kernel void stepParticles(device float4 *positions [[buffer(0)]],
                               device float4 *velocities [[buffer(1)]],
-                              constant float &spin [[buffer(2)]],
+                              constant Parameters &params [[buffer(2)]],
                               uint i [[thread_position_in_grid]]) {
         float4 particle = positions[i];
         float3 p = particle.xyz;
+        float spin = params.dynamics.x;
+        float mass = params.dynamics.y * particle.w;
         float3 up = float3(0.0, 1.0, 0.0);
-        float3 force = attraction(float3(-1.0, 0.0, 0.0) - p, up, particle.w, spin);
-        force += attraction(float3(1.0, 0.0, -0.5) - p, up, particle.w, spin);
-        force += attraction(float3(0.0, 0.5, 1.0) - p, normalize(float3(1.0, 0.0, -0.5)), particle.w, spin);
+        float3 force = attraction(float3(-1.0, 0.0, 0.0) - p, up, mass, spin);
+        force += attraction(float3(1.0, 0.0, -0.5) - p, up, mass, spin);
+        force += attraction(float3(0.0, 0.5, 1.0) - p, normalize(float3(1.0, 0.0, -0.5)), mass, spin);
         float3 v = velocities[i].xyz + force * (1.0 / 60.0);
-        v *= 0.9 * min(1.0, 8.0 / max(length(v), 0.000001));
+        v *= params.dynamics.w * min(1.0, params.dynamics.z / max(length(v), 0.000001));
         p += v * (1.0 / 60.0);
-        p -= floor((p + float3(4.0)) / 8.0) * 8.0;
+        float extent = params.volume.x;
+        p -= floor((p + float3(0.5 * extent)) / extent) * extent;
         positions[i] = float4(p, particle.w);
         velocities[i] = float4(v, 0.0);
     }
 
-    struct CameraMatrices { float4x4 view; float4x4 projection; uint4 layoutInfo; };
+    struct CameraMatrices { float4x4 view; float4x4 projection; uint4 layoutInfo; float4 appearance; };
     struct Sprite { float4 position [[position]]; float3 color; };
 
     vertex Sprite spriteVertex(uint vertexIndex [[vertex_id]], uint batch [[instance_id]],
@@ -212,8 +239,8 @@ final class AttractorsDemo {
         float4 particle = positions[i];
         float4 center = camera.view * float4(particle.xyz, 1.0);
         float2 point = float2(float(corner & 1u), float(corner >> 1u)) - float2(0.5);
-        sprite.position = camera.projection * (center + float4(point * (particle.w * 0.008), 0.0, 0.0));
-        float t = smoothstep(0.0, 0.5, length(velocities[i].xyz) / 8.0);
+        sprite.position = camera.projection * (center + float4(point * (particle.w * camera.appearance.x), 0.0, 0.0));
+        float t = smoothstep(0.0, 0.5, length(velocities[i].xyz) / max(camera.appearance.y, 0.000001));
         sprite.color = mix(float3(0.099899, 0.0, 1.0), float3(1.0, 0.376262, 0.177888), t);
         return sprite;
     }
