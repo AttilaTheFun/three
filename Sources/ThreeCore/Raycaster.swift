@@ -1,3 +1,5 @@
+/// A half-line with an origin and a direction. The initializer normalizes the direction. Ray()
+/// starts at the origin and points along the negative Z axis.
 public struct Ray: Sendable {
     public var origin, direction: Vector3
 
@@ -7,6 +9,8 @@ public struct Ray: Sendable {
     }
 }
 
+/// A hit on one triangle. The point is in world coordinates, uv is interpolated across the
+/// triangle and instanceId identifies the copy hit in an InstancedMesh.
 @MainActor
 public struct Intersection {
     public let object: Mesh
@@ -17,6 +21,9 @@ public struct Intersection {
     public let uv: SIMD2<Float>
 }
 
+/// Finds mesh intersections in order of increasing distance. Call setFromCamera([0, 0], camera:
+/// camera) to aim through the center of the view, then use intersectObject(scene).first for the
+/// nearest hit.
 @MainActor
 public final class Raycaster {
     public var ray: Ray

@@ -139,6 +139,8 @@ public struct DrawPacket: Sendable {
     }
 }
 
+/// A camera transform that cannot be inverted or a projection with nonfinite values. Check the
+/// camera’s scale and projection parameters before rendering.
 public enum SceneError: Error, Equatable { case singularCamera, invalidProjection }
 
 /// Freezes all inputs on the scene writer. The COW arrays retain the precise

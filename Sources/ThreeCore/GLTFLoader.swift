@@ -1,5 +1,7 @@
 import Foundation
 
+/// A loaded model with a scene, its nodes and any animation clips. Render the scene directly or
+/// add it to another scene as a child.
 @MainActor
 public struct GLTF {
     public let scene: Scene
@@ -16,6 +18,9 @@ public struct GLTF {
     }
 }
 
+/// Builds a scene from binary glTF data with embedded assets. Use try await
+/// GLTFLoader().load(data) for base colors or select .metallicRoughness for physically based
+/// shading.
 public struct GLTFLoader: Sendable {
     public typealias ImageDecoder = @Sendable (Data, String) throws -> DecodedImage
     public enum Shading: Sendable { case baseColor, metallicRoughness }

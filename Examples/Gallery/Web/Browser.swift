@@ -207,14 +207,14 @@ struct BrowserPage: View {
                 link("View Swift ↗", repository + "/blob/main/Examples/Gallery/Sources/Gallery/" + example.source + ".swift")
             }
             if example.id == "tokyo" {
-                TokyoPreview(site: site, side: side, visible: true, ink: ink, dark: scheme == .dark)
+                TokyoPreview(site: site, side: side, visible: true, ink: ink, dark: scheme == .dark, compact: compact)
             } else {
                 ExampleSurface(id: example.id, page: site.url("app/"))
                     .frame(width: side, height: side).cornerRadius(18)
-                if compact && (example.id == "terrain" || example.id == "attractors") {
-                    Text("Drag the center to orbit. Swipe along either edge to scroll.")
-                        .font(.system(size: 14)).foregroundColor(ink.opacity(0.75))
-                }
+            }
+            if compact && ["tokyo", "terrain", "attractors"].contains(example.id) {
+                Text("Drag the center to orbit. Swipe along either edge to scroll.")
+                    .font(.system(size: 14)).foregroundColor(ink.opacity(0.75))
             }
         }
     }

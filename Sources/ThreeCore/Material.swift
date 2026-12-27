@@ -1,7 +1,15 @@
+/// How Three interprets a texture’s RGB values. Use .sRGB for a typical color photograph and
+/// .linear for data such as an occlusion map.
 public enum ColorSpace: Sendable { case sRGB, linear }
+/// Controls how a surface uses alpha. Choose .opaque to ignore it, .mask(cutoff: 0.5) for
+/// cutouts, or .blend for partial transparency.
 public enum AlphaMode: Sendable, Equatable { case opaque, mask(cutoff: Float), blend }
+/// Which faces of a mesh are visible. The default is .front. Use .double for a thin surface such
+/// as a leaf that should be visible from either side.
 public enum Side: Sendable { case front, back, double }
 
+/// Controls how the renderer filters a texture and samples outside its edges. The default uses
+/// linear filtering, clamps both axes to the edge and disables mip filtering.
 public struct TextureSampling: Sendable, Hashable {
     public enum Wrap: Sendable, Hashable { case clampToEdge, repeatUV, mirroredRepeat }
     public enum Filter: Sendable, Hashable { case linear, nearest }
@@ -19,6 +27,9 @@ public struct TextureSampling: Sendable, Hashable {
     }
 }
 
+/// An RGBA image that materials can share. Use Texture.image(width:height:rgba:) for decoded
+/// sRGB pixels with a top-left origin. Replace the pixels in place to update every material
+/// using it.
 public final class Texture: Asset {
     public let width, height: Int
     public private(set) var rgba: [UInt8]
@@ -57,6 +68,8 @@ public final class Texture: Asset {
     }
 }
 
+/// The surface settings a mesh uses to draw its geometry. Meshes sharing a material share
+/// changes to its color, texture and transparency.
 public class Material: Asset {
     public var color: Vector3 { didSet { changed() } }
     public var map: Texture? { didSet { changed() } }
@@ -95,9 +108,15 @@ public class Material: Asset {
     }
 }
 
+/// Draws a color or texture independently of scene lighting. Use MeshBasicMaterial(map: texture)
+/// to show an image or supply a color to tint it.
 public final class MeshBasicMaterial: Material {}
+/// A matte surface lit by ambient and directional lights. Try MeshLambertMaterial(color: [1,
+/// 0.5, 0]) on a box and add a DirectionalLight to the scene.
 public final class MeshLambertMaterial: Material {}
 
+/// A scene node that draws a geometry with a material. Create a visible cube with Mesh(geometry:
+/// BoxGeometry(), material: MeshBasicMaterial()) and add it to a scene.
 public class Mesh: Object3D {
     public var geometry: Geometry
     public var material: Material
@@ -129,4 +148,6 @@ public final class SkyMaterial: Material {
     }
 }
 
+/// How the renderer maps scene colors into the display range. Choose .acesFilmic to compress
+/// bright highlights or .none to skip tone mapping.
 public enum ToneMapping: Sendable { case none, acesFilmic }
