@@ -17,8 +17,10 @@ function timing(runs, select) {
     return {medianMs: percentile(.5), p95Ms: percentile(.95)};
 }
 
-export function pool(runs) {
+export function pool(runs, refreshHz = null) {
     if (!runs.length) throw Error('Empty benchmark');
+    if (refreshHz !== null && (!Number.isFinite(refreshHz) || refreshHz <= 0))
+        throw Error('Expected a positive refresh rate in Hz');
     const fields = ['demo', 'count', 'shadows', 'warm', 'samples', 'profile', 'commit', 'galleryBuild',
         'width', 'height', 'dpr', 'hostDpr', 'adapterInfo', 'userAgent',
         'chrome', 'software', 'trianglesPerFrame'];
@@ -46,6 +48,9 @@ export function pool(runs) {
         return {engine, format, batch, runs: trials.length, frames: dt.length,
             submissionsPerSecond: dt.length * 1000 / dt.reduce((a,b) => a + b, 0),
             ...pacing, over25ms: dt.filter(t => t > 25).length,
+            // These are queue submissions. Only a presentation trace can
+            // establish how many pictures actually reached the display.
+            overOneAndHalfPeriods: refreshHz === null ? null : dt.filter(t => t > 1500 / refreshHz).length,
             cpuCallback: timing(trials, r => r.cpu),
             gpuPasses: timing(trials, r => r.gpu?.total),
             draws: [...new Set(trials.flatMap(r => r.drawCalls))].sort((a,b) => a - b),
@@ -55,22 +60,24 @@ export function pool(runs) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
     const files = process.argv.slice(2);
+    const rate = process.env.REFRESH_HZ === undefined ? null : Number(process.env.REFRESH_HZ);
     if (!files.length) throw Error('Usage: node Tools/GalleryReport.mjs <results.jsonl> ...');
     const ms = t => t ? t.medianMs.toFixed(2) + ' / ' + t.p95Ms.toFixed(2) : '—';
     for (const file of files) {
         const runs = readFileSync(file, 'utf8').split(/\r?\n/).filter(s => s.trim()).map(s => JSON.parse(s));
-        const rows = pool(runs);
+        const rows = pool(runs, rate);
         const {demo, count, shadows, adapterInfo, profile, warm, galleryBuild} = runs[0];
         const gpu = [adapterInfo?.vendor, adapterInfo?.architecture].filter(Boolean).join(' ');
         console.log([file, galleryBuild, demo, count, shadows ? 'shadows' : '', gpu,
             adapterInfo?.isFallbackAdapter ? 'fallback adapter' : '',
             profile ? 'profiled' : 'unprofiled', warm + ' warmup frames',
             'median / p95 in ms'].filter(Boolean).join(' · ') + '\n');
-        console.log('| Engine | Canvas | Batch | Runs | Frames | Submissions/s | Interval ms | >25 ms | Callback ms | GPU ms | Draws | Peak buffer bytes | Wasm bytes |');
+        const threshold = rate === null ? '>25 ms' : '>1.5 periods at ' + rate + ' Hz';
+        console.log('| Engine | Canvas | Batch | Runs | Frames | Submissions/s | Interval ms | ' + threshold + ' | Callback ms | GPU ms | Draws | Peak buffer bytes | Wasm bytes |');
         console.log('|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
         for (const r of rows) {
             console.log('| ' + [r.engine, r.format, r.batch ?? '—', r.runs, r.frames, r.submissionsPerSecond.toFixed(2), ms(r),
-                r.over25ms, ms(r.cpuCallback), ms(r.gpuPasses), r.draws.join(', '),
+                r.overOneAndHalfPeriods ?? r.over25ms, ms(r.cpuCallback), ms(r.gpuPasses), r.draws.join(', '),
                 r.peakBufferBytes ?? '—', r.wasmLinearBytes ?? '—'].join(' | ') + ' |');
         }
         console.log('');

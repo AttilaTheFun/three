@@ -26,6 +26,15 @@ test('profiled runs aggregate raw timings and peak memory independently', () => 
     assert.equal(swift.wasmLinearBytes, null);
 });
 
+test('compare submission gaps to a measured cadence without inferring display drops', () => {
+    const runs = [{...a, intervals: [12.5, 16.67, 25]}, {...a, intervals: [8.33, 12.51, 26]}];
+    assert.equal(pool(runs)[0].overOneAndHalfPeriods, null);
+    assert.equal(pool(runs, 60)[0].overOneAndHalfPeriods, 1);
+    assert.equal(pool(runs, 120)[0].overOneAndHalfPeriods, 4);
+    assert.equal(pool(runs, 120)[0].over25ms, 1);
+    for (const rate of [0, -60, NaN, Infinity, '120']) assert.throws(() => pool(runs, rate));
+});
+
 test('reject mixed configurations, image comparisons and incomplete measurements', () => {
     for (const change of [{profile:true}, {count:3}, {batch:1}, {adapterInfo:{}}, {format:'rgba8unorm'},
         {userAgent:'other'}, {galleryBuild:'new'}, {image:{}}, {intervals:[4]}, {cpu:[1,2,3]}, {intervals:[1,2,0]},

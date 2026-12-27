@@ -52,6 +52,8 @@ node Tools/GalleryReport.mjs pacing.jsonl costs.jsonl
 
 The report also accepts the phone runner’s downloaded JSON lines. Each file produces a separate Markdown table. Times show median / p95 in milliseconds from pooled raw samples. Submissions per second divide total intervals by total elapsed time. Memory columns show peak observed WebGPU buffer and Wasm bytes. A dash denotes an unavailable or inapplicable measurement.
 
+If the browser's refresh cadence is known and steady, use `REFRESH_HZ=120 node Tools/GalleryReport.mjs pacing.jsonl` to count submission gaps longer than 1.5 periods (12.5 ms at 120 Hz, 25 ms at 60 Hz). Check an unloaded animation loop on the same device with the same browser and power settings first. A 120 Hz panel can run the page at 60 Hz. A long gap is a signal to inspect a presentation trace, which can show what actually reached the screen.
+
 Check the canvas format and particle batch size for each engine. Device, workload or profiling changes within one file cause an error. The report also rejects image comparisons, missing timing samples and mismatched per-frame Marching Cubes triangle counts. Run its unit tests with `node --test Tools/GalleryReport.test.mjs`.
 
 ### Check the same rendered frame
