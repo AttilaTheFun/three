@@ -212,10 +212,10 @@ private struct SitePage: View {
         VStack(alignment: .leading, spacing: 22) {
             heading("Quick Start", size: 40, level: .h1)
             Text("Add Three to your app in Xcode with File → Add Package Dependencies. Use the repository URL below and select the Three library.")
-            Code(text: Text(verbatim: repository + ".git"), size: width < 400 ? 12 : 14)
+            Code(label: "Package URL", text: Text(verbatim: repository + ".git"), size: width < 400 ? 12 : 14)
             heading("Draw a textured cube")
             Text("Create the scene once. Place the camera two units in front of the cube, then update its aspect ratio and the cube’s rotation each frame.")
-            Code(text: SwiftHighlighter.text(Excerpts.cube, dark: dark))
+            Code(label: "Swift example, textured cube", text: SwiftHighlighter.text(Excerpts.cube, dark: dark))
             Text("Pass a texture to CubeDemo and call draw from your render loop. With Isomer’s MetalView, add the ThreeIsomer library and use try RenderTarget(frame: frame) for each frame.")
             link("Explore Isomer’s SwiftUI and Metal APIs ↗", "https://attilathefun.github.io/isomer/")
             link("Open the cube →", "app/?ISO_THREE_DEMO=cube", size: 16)
@@ -227,6 +227,7 @@ private struct SitePage: View {
 }
 
 struct Code: View {
+    let label: String
     let text: Text
     var size: CGFloat = 14
     @Environment(\.colorScheme) private var scheme
@@ -242,6 +243,8 @@ struct Code: View {
             text.font(.system(size: size, design: .monospaced))
                 .textSelection(.enabled).fixedSize().padding(18)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
         .background(RoundedRectangle(cornerRadius: 14).fill(Self.panelColor(scheme)))
     }
 }

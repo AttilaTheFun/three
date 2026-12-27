@@ -63,6 +63,28 @@ try render.run()
 render.waitUntilExit()
 guard render.terminationStatus == 0 else { exit(1) }
 
+// The split is stamped after prerendering. A different address on any
+// entry page makes Full screen download the runtime again.
+func checkSharedRuntime(in site: URL, paths: [String]) throws {
+    let app = site.appendingPathComponent("app")
+    let gallery = try String(contentsOf: app.appendingPathComponent("index.html"), encoding: .utf8)
+    guard let stamp = gallery.firstMatch(of: #/app\.wasm(\?v=[0-9]+)"/#)?.1,
+          FileManager.default.isReadableFile(atPath: app.appendingPathComponent("app.1.wasm").path)
+    else { fatalError("Missing versioned Gallery runtime or its first part") }
+    for path in paths + ["app"] {
+        let file = site.appendingPathComponent(path).appendingPathComponent("index.html")
+        let html = try String(contentsOf: file, encoding: .utf8)
+        let base = path.isEmpty ? "./" : "../"
+        let prefix = path == "app" ? "./" : "./app/"
+        let wasm = prefix + "app.wasm" + stamp
+        guard path == "app" || html.contains("<base href=\"\(base)\">"),
+              html.contains("href=\"\(wasm)\""), html.contains("wasmURL: \"\(wasm)\""),
+              html.contains("\"\(prefix)runtime/boot.js\(stamp)\"")
+        else { fatalError("Mismatched runtime URL in \(file.path)") }
+    }
+}
+try checkSharedRuntime(in: site, paths: pages.map { $0.0 })
+
 // Highlighting can split a phrase across spans. Check the visible source
 // text in the generated pages before any browser fetch can fill it in.
 for (path, title) in pages {

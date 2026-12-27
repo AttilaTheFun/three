@@ -7,11 +7,16 @@ sh_binary(
     args = [
         "$(rootpath @isomer//tools/wasm/prerender:node)",
         "$(rootpath @isomer//tools/wasm/prerender:prerender.mjs)",
+        "$(rootpath @isomer//tools/wasm/split:split)",
+        "$(rootpaths @isomer//tools/wasm_mixed:wasm_split)",
+        "--",
     ],
     data = [
         "@isomer//tools/wasm/prerender:node",
         "@isomer//tools/wasm/prerender:prerender.mjs",
         "@isomer//tools/wasm/prerender",
+        "@isomer//tools/wasm/split:split",
+        "@isomer//tools/wasm_mixed:wasm_split",
     ],
     tags = ["manual"],
 )

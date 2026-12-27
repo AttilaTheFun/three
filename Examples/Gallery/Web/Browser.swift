@@ -139,7 +139,8 @@ struct BrowserPage: View {
         VStack(alignment: .leading, spacing: 19) {
             title(section.title)
             Text(section.text)
-            Code(text: SwiftHighlighter.text(section.source, dark: scheme == .dark))
+            Code(label: "Swift example, " + section.title,
+                 text: SwiftHighlighter.text(section.source, dark: scheme == .dark))
             if section.id == "rendering" {
                 Text("This site uses Isomer’s DOM renderer for text and controls. Each live scene draws inside a MetalView. Isomer translates the Metal calls and shaders for WebGPU.")
                 link("Explore Isomer ↗", "https://attilathefun.github.io/isomer/")
