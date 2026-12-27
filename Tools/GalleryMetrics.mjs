@@ -1,3 +1,19 @@
+// Call outside the workload, with no gallery running. A page may be capped
+// below the panel refresh rate. Keep every timestamp delta for review.
+export async function idleCadence() {
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    for (let i = 0; i < 10; i++) await frame();
+    let previous = await frame();
+    const intervals = [];
+    while (intervals.length < 60) {
+        const now = await frame();
+        if (document.hidden || now <= previous) throw Error('Invalid idle animation clock');
+        intervals.push(now - previous);
+        previous = now;
+    }
+    return intervals;
+}
+
 // Installed before either app initializes WebGPU. Keep this function
 // self-contained so Playwright and the offline phone runner use identical probes.
 export function installMetrics({demo, shadows, count, samples, warm, profile, checkImage}) {

@@ -26,6 +26,28 @@ test('profiled runs aggregate raw timings and peak memory independently', () => 
     assert.equal(swift.wasmLinearBytes, null);
 });
 
+test('compare submission gaps to a measured cadence without inferring display drops', () => {
+    const runs = [{...a, intervals: [12.5, 16.67, 25]}, {...a, intervals: [8.33, 12.51, 26]}];
+    assert.equal(pool(runs)[0].overOneAndHalfPeriods, null);
+    assert.equal(pool(runs, 60)[0].overOneAndHalfPeriods, 1);
+    assert.equal(pool(runs, 120)[0].overOneAndHalfPeriods, 4);
+    assert.equal(pool(runs, 120)[0].over25ms, 1);
+    for (const rate of [0, -60, NaN, Infinity, '120']) assert.throws(() => pool(runs, rate));
+});
+
+test('use each run’s idle animation clock and preserve the explicit cadence override', () => {
+    const fast = {...a, idle: Array(60).fill(1000 / 120), intervals: [10, 16, 30]};
+    fast.idle[0] = 80;
+    const slow = {...a, idle: Array(60).fill(1000 / 60), intervals: [10, 16, 30]};
+    const [report] = pool([fast, slow]);
+    assert.deepEqual(report.idleHz.map(Math.round), [120, 60]);
+    assert.equal(report.overOneAndHalfPeriods, 3);
+    assert.equal(pool([fast, slow], 60)[0].overOneAndHalfPeriods, 2);
+    assert.throws(() => pool([a, slow]));
+    for (const idle of [null, [], Array(59).fill(10), Array(60).fill(0), Array(60).fill(Infinity)])
+        assert.throws(() => pool([{...a, idle}]));
+});
+
 test('reject mixed configurations, image comparisons and incomplete measurements', () => {
     for (const change of [{profile:true}, {count:3}, {batch:1}, {adapterInfo:{}}, {format:'rgba8unorm'},
         {userAgent:'other'}, {galleryBuild:'new'}, {image:{}}, {intervals:[4]}, {cpu:[1,2,3]}, {intervals:[1,2,0]},

@@ -1,7 +1,7 @@
 // Run from the repo root with a served Gallery URL. See Fixtures/Attractors.
 import { addPanorama, environmentScene } from './GalleryEnvironment.mjs';
 import { instancesScene } from './GalleryInstances.mjs';
-import { compareFrame, installMetrics, summarize } from './GalleryMetrics.mjs';
+import { compareFrame, idleCadence, installMetrics, summarize } from './GalleryMetrics.mjs';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
@@ -165,7 +165,7 @@ for (const name of ['three.core.js','three.nodes.js','three.webgpu.js','three.ts
 
 const profile = process.env.PROFILE === '1';
 const checkImage = process.env.CHECK_IMAGE === '1';
-const config = {demo, shadows, count, warm, samples, commit, profile, checkImage};
+const config = {demo, shadows, count, warm, samples, commit, profile, checkImage, cadence: process.env.CADENCE === '1'};
 const engines = demo !== 'attractors' ? ['Swift','three.js'] : ['Swift','Swift-unpacked','three.js'];
 if (process.env.JS_FIRST) engines.reverse();
 const only = process.env.ENGINE;
@@ -177,7 +177,7 @@ const schedule = Array.from({length: rounds}, (_, i) => i % 2 ? selected.toRever
 
 if (process.env.BUNDLE) {
     const { writeBundle } = await import('./GalleryPhone.mjs');
-    writeBundle(process.env.BUNDLE, url, {config, schedule, html, modules, installMetrics, summarize, compareFrame});
+    writeBundle(process.env.BUNDLE, url, {config, schedule, html, modules, installMetrics, summarize, compareFrame, idleCadence});
 } else {
     await runDesktop();
 }
@@ -198,6 +198,7 @@ async function runDesktop() {
         const page = await browser.newPage({viewport: {width: 800, height: 600}, deviceScaleFactor: 1});
         const errors = [];
         try {
+            const idle = config.cadence ? await page.evaluate(idleCadence) : undefined;
             page.on('pageerror', e => errors.push(e.message));
             page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
             await page.addInitScript(installMetrics, config);
@@ -232,7 +233,7 @@ async function runDesktop() {
                 reference ??= {engine, png};
                 result.image = metrics;
             }
-            console.log(JSON.stringify({...result, software, chrome: browser.version()}));
+            console.log(JSON.stringify({...result, idle, software, chrome: browser.version()}));
             if (process.env.CAPTURE) await page.screenshot({path: process.env.CAPTURE + '-' + engine + '.png'});
         } catch (e) {
             throw Error(engine + ': ' + e.message + ' ' + errors.join(' '), {cause:e});

@@ -31,6 +31,7 @@ Arguments after the URL select particle count, terrain or fox, measured interval
 - Set `ENGINE=Swift`, `ENGINE=Swift-unpacked` (particles only) or `ENGINE=three.js` for an individual run. `CAPTURE=/tmp/check` saves an image per engine after the same number of steps.
 - Set `SWIFTSHADER=1` to explicitly use software WebGPU, or `CHROME` to choose an installed Chromium executable. Check the active adapter on hardware. Full-count unbatched runs can exhaust the three-minute measurement timeout on software.
 - Set `ROUNDS=4` for four runs per implementation, reversing the engine order each round. Keep background work, thermal state, browser version and build flags consistent.
+- Set `CADENCE=1` on desktop or when creating the offline phone folder to record 60 idle animation intervals immediately before each run, after 10 warmup callbacks. The report counts submission intervals longer than 1.5 times that run's median idle period and lists the measured rates. Keep the page in the foreground. Inspect all runs for rate changes before comparing engines. The browser may pace callbacks below the display refresh rate. A long submission interval alone cannot establish a missed presentation.
 - Set `PROFILE=1` in a separate run to collect timing and allocation diagnostics. The hooks can affect throughput. A missing measurement is `null`.
 
 Each JSON line includes raw intervals and the count over 25 ms. `drawCalls` lists the distinct per-frame counts of direct and indexed draws, including output passes. `cpuCallback` measures elapsed wall time from entry into the submitting animation callback through the matching GPU queue submission. This includes browser work and any blocking during the callback. It excludes other callbacks, browser presentation and time spent waiting for the next frame.
@@ -45,12 +46,16 @@ For desktop runs, set `GALLERY_BUILD` to a label identifying the actual served b
 
 ```sh
 export GALLERY_BUILD="$(git rev-parse HEAD)-opt"  # When serving this clean checkout's optimized build
-ROUNDS=4 node "$bench/GalleryBench.mjs" "$url" 8192 180 60 > pacing.jsonl
+CADENCE=1 ROUNDS=4 node "$bench/GalleryBench.mjs" "$url" 8192 180 60 > pacing.jsonl
 ROUNDS=4 PROFILE=1 node "$bench/GalleryBench.mjs" "$url" 8192 96 36 > costs.jsonl
 node Tools/GalleryReport.mjs pacing.jsonl costs.jsonl
 ```
 
 The report also accepts the phone runner’s downloaded JSON lines. Each file produces a separate Markdown table. Times show median / p95 in milliseconds from pooled raw samples. Submissions per second divide total intervals by total elapsed time. Memory columns show peak observed WebGPU buffer and Wasm bytes. A dash denotes an unavailable or inapplicable measurement.
+
+For older files the report uses the original 25 ms threshold. Set `REFRESH_HZ` on the report command to override the threshold with 1.5 periods at an independently measured browser rate. The raw intervals remain unchanged.
+
+If the browser's refresh cadence is known and steady, use `REFRESH_HZ=120 node Tools/GalleryReport.mjs pacing.jsonl` to count submission gaps longer than 1.5 periods (12.5 ms at 120 Hz, 25 ms at 60 Hz). Check an unloaded animation loop on the same device with the same browser and power settings first. A 120 Hz panel can run the page at 60 Hz. A long gap is a signal to inspect a presentation trace, which can show what actually reached the screen.
 
 Check the canvas format and particle batch size for each engine. Device, workload or profiling changes within one file cause an error. The report also rejects image comparisons, missing timing samples and mismatched per-frame Marching Cubes triangle counts. Run its unit tests with `node --test Tools/GalleryReport.test.mjs`.
 
