@@ -76,16 +76,35 @@ private struct SitePage: View {
         }.buttonStyle(.plain)
     }
 
-    private func tabs(_ compact: Bool, narrow: Bool = false) -> some View {
-        let size: CGFloat = narrow ? 12 : (compact ? 13 : 15)
-        return HStack(spacing: compact ? 0 : 28) {
-            link("Quick Start", "quick-start/", size: size, active: site.page == .quickStart)
-            if compact { Spacer(minLength: 2) }
-            link("Documentation", "documentation/", size: size, active: site.page == .documentation)
-            if compact { Spacer(minLength: 2) }
-            link("Examples", "examples/", size: size, active: site.page == .examples)
-            if compact { Spacer(minLength: 2) }
-            link("GitHub", repository, size: size)
+    @ViewBuilder private func tabs(_ width: CGFloat) -> some View {
+        let compact = width < 600
+        let size: CGFloat = width < 340 && width >= 320 ? 12 : (compact ? 13 : 15)
+        let start = link("Quick Start", "quick-start/", size: size, active: site.page == .quickStart)
+        let docs = link("Documentation", "documentation/", size: size, active: site.page == .documentation)
+        let examples = link("Examples", "examples/", size: size, active: site.page == .examples)
+        let github = link("GitHub", repository, size: size)
+        if width < 320 {
+            // Wide fallback fonts can wrap a single tab on a narrow phone.
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    start.frame(width: width / 2)
+                    docs.frame(width: width / 2)
+                }
+                HStack(spacing: 0) {
+                    examples.frame(width: width / 2)
+                    github.frame(width: width / 2)
+                }
+            }
+        } else {
+            HStack(spacing: compact ? 0 : 28) {
+                start
+                if compact { Spacer(minLength: 6) }
+                docs
+                if compact { Spacer(minLength: 6) }
+                examples
+                if compact { Spacer(minLength: 6) }
+                github
+            }
         }
     }
 
@@ -93,9 +112,9 @@ private struct SitePage: View {
         VStack(spacing: 0) {
             if width < 600 {
                 brand.padding(.top, 10)
-                tabs(true, narrow: width < 320).padding(.vertical, 6)
+                tabs(width).padding(.vertical, 6)
             } else {
-                HStack { brand; Spacer(); tabs(false) }.frame(height: 86)
+                HStack { brand; Spacer(); tabs(width) }.frame(height: 86)
             }
             line
         }
