@@ -233,7 +233,8 @@ private struct FoxControls: View {
 
 private struct ScatterControls: View {
     let demo: ScatterDemo
-    @State private var count = Double(ScatterDemo.capacity)
+    @State private var selection: Double?
+    private var count: Double { selection ?? Double(demo.count) }
     @State private var weighted = false
 
     var body: some View {
@@ -241,8 +242,8 @@ private struct ScatterControls: View {
             HStack(spacing: 8) {
                 Text("Flowers")
                 Slider(value: Binding(get: { count }, set: {
-                    count = $0.rounded()
-                    demo.count = Int(count)
+                    selection = $0.rounded()
+                    demo.count = Int($0.rounded())
                 }), in: 0...Double(ScatterDemo.capacity))
                 .accessibilityLabel(Text("Flower count"))
                 .frame(width: 138, height: 36)
