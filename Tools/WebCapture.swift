@@ -213,6 +213,29 @@ func interact(root: String, output: String) throws {
     guard (200..<20000).contains(lit), first[region] != second[region] else {
         throw CaptureError.invalidResponse("Attractor simulation")
     }
+
+    try click("Choose example")
+    try click("Multiple animations")
+    let poses = try snapshot("fox", width: 960, height: 540)
+    let held = try snapshot("fox-paused", width: 960, height: 540)
+    guard poses == held else { throw CaptureError.invalidResponse("Fox moved with Reduce Motion") }
+    try click("Synchronize Run")
+    let sharedPose = try snapshot("fox-run", width: 960, height: 540)
+    guard sharedPose[region] != held[region] else {
+        throw CaptureError.invalidResponse("Synchronized fox poses")
+    }
+    try click("Show statistics")
+    // Three shadow casters, three foxes and the floor. Wait for a complete
+    // statistics interval, independent of how fast the browser draws.
+    let script = "return document.body.innerText.includes('7 draws') && document.body.innerText.includes('P95')"
+    for _ in 0..<50 {
+        if try request(root + "/execute/sync", ["script": script, "args": []]) as? Bool == true {
+            try click("Hide statistics")
+            return
+        }
+        Thread.sleep(forTimeInterval: 0.1)
+    }
+    throw CaptureError.invalidResponse("Fox statistics")
 }
 
 // The published tree has a Swift site one level above its standalone gallery.
