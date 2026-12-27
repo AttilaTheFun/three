@@ -1,7 +1,7 @@
 // Installed before either app initializes WebGPU. Keep this function
 // self-contained so Playwright and the offline phone runner use identical probes.
 export function installMetrics({demo, shadows, count, samples, warm, profile}) {
-    const terrain = demo === 'terrain', fox = demo === 'fox';
+    const triangles = demo === 'terrain' || demo === 'environment', fox = demo === 'fox';
     const fail = message => { window.benchError ??= String(message); };
     if (!window.GPUQueue) return fail('WebGPU unavailable');
     addEventListener('error', e => fail(e.message));
@@ -153,9 +153,9 @@ export function installMetrics({demo, shadows, count, samples, warm, profile}) {
             }
         } else if (isIndexed) {
             const quads = args[0] / 6 * (args[1] ?? 1);
-            if (terrain ? args[0] === 3 * count : quads === count || quads === Math.ceil(count / 1024) * 1024) {
+            if (triangles ? args[0] === 3 * count : quads === count || quads === Math.ceil(count / 1024) * 1024) {
                 pending = true;
-                batch = terrain ? null : args[0] / 6;
+                batch = triangles ? null : args[0] / 6;
             }
         }
     }

@@ -73,7 +73,7 @@ extension Renderer {
 
     float4 displayColor(float4 base, float4 options, float tone) {
         float4 color = base;
-        if (tone > 0.5) { color = float4(aces(color.rgb), color.a); }
+        if (tone >= 0.0) { color = float4(aces(color.rgb * tone), color.a); }
         return float4(encodeColor(color.rgb, options.z), mix(1.0, color.a, options.w));
     }
 

@@ -1,15 +1,16 @@
 // Run from the repo root with a served Gallery URL. See Fixtures/Attractors.
+import { addPanorama, environmentScene } from './GalleryEnvironment.mjs';
 import { installMetrics, summarize } from './GalleryMetrics.mjs';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
 const [url, size = '8192', frames = '60', warmup = '15'] = process.argv.slice(2);
-const terrain = size === 'terrain', fox = size === 'fox';
-const demo = terrain || fox ? size : 'attractors';
+const terrain = size === 'terrain', fox = size === 'fox', environment = size === 'environment';
+const demo = terrain || fox || environment ? size : 'attractors';
 const shadows = fox && process.env.SHADOWS !== '0';
-const count = terrain ? 130050 : fox ? 3 : Number(size), samples = Number(frames), warm = Number(warmup);
+const count = terrain ? 130050 : fox ? 3 : environment ? 6000 : Number(size), samples = Number(frames), warm = Number(warmup);
 if (!url || ![count, samples, warm].every(n => Number.isSafeInteger(n) && n > 0) || count > 262144)
-    throw Error('Usage: node Tools/GalleryBench.mjs URL [terrain, fox or particles 1..262144] [samples] [warmup]');
+    throw Error('Usage: node Tools/GalleryBench.mjs URL [terrain, fox, environment or particles 1..262144] [samples] [warmup]');
 const { commit } = JSON.parse(readFileSync('Compatibility/upstream.json'));
 function upstream(path) {
     return execFileSync('curl', ['-fsSL', '--retry', '2',
@@ -19,7 +20,7 @@ function upstream(path) {
 
 // Keep the actual TSL init, compute and draw. Remove debug helpers, inspector
 // and camera input from the timed reference. Use the same fixed camera and seeds.
-const source = fox ? null : upstream(terrain ? 'examples/webgl_geometry_terrain_raycast.html'
+const source = fox || environment ? null : upstream(terrain ? 'examples/webgl_geometry_terrain_raycast.html'
                                 : 'examples/webgpu_tsl_compute_attractors_particles.html');
 function section(start, end) {
     const a = source.indexOf(start), b = source.indexOf(end, a);
@@ -89,7 +90,7 @@ renderer.setClearColor('#000000');
 document.body.appendChild(renderer.domElement);
 await renderer.init();
 if (!renderer.backend.isWebGPUBackend) throw Error('Expected WebGPU');
-${terrain ? terrainScene() : fox ? foxScene() : particleScene()}
+${terrain ? terrainScene() : fox ? foxScene() : environment ? environmentScene() : particleScene()}
 </script>`;
 const modules = new Map();
 if (fox) {
@@ -97,13 +98,14 @@ if (fox) {
     for (const file of ['loaders/GLTFLoader.js', 'utils/SkeletonUtils.js', 'utils/BufferGeometryUtils.js'])
         modules.set(file, upstream('examples/jsm/' + file));
 }
+if (environment) addPanorama(modules, upstream);
 if (terrain) modules.set('ImprovedNoise.js', upstream('examples/jsm/math/ImprovedNoise.js'));
 for (const name of ['three.core.js','three.nodes.js','three.webgpu.js','three.tsl.js'])
     modules.set(name, upstream('build/' + name));
 
 const profile = process.env.PROFILE === '1';
 const config = {demo, shadows, count, warm, samples, commit, profile};
-const engines = terrain || fox ? ['Swift','three.js'] : ['Swift','Swift-unpacked','three.js'];
+const engines = demo !== 'attractors' ? ['Swift','three.js'] : ['Swift','Swift-unpacked','three.js'];
 if (process.env.JS_FIRST) engines.reverse();
 const only = process.env.ENGINE;
 if (only && !engines.includes(only)) throw Error('Expected ENGINE from ' + engines.join(', '));
@@ -141,7 +143,8 @@ async function runDesktop() {
                     const name = new URL(route.request().url()).pathname.slice(1);
                     if (!name) return route.fulfill({contentType: 'text/html', body: html});
                     if (!modules.has(name)) return route.abort();
-                    const contentType = name.endsWith('.glb') ? 'model/gltf-binary' : 'text/javascript';
+                    const contentType = name.endsWith('.glb') ? 'model/gltf-binary'
+                        : name.endsWith('.hdr') ? 'application/octet-stream' : 'text/javascript';
                     return route.fulfill({contentType, body: modules.get(name)});
                 });
                 await page.goto('http://localhost:18765/');

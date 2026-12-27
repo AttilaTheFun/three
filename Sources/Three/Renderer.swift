@@ -11,6 +11,9 @@ public final class Renderer {
     private var samplers: [TextureSampling: any MTLSamplerState] = [:]
     private let identity: any MTLBuffer
     public var toneMapping: ToneMapping = .none
+    /// Linear input multiplier for the tone mapping operator. Zero produces
+    /// black. The multiplier has no effect when tone mapping is disabled.
+    public var toneMappingExposure: Float = 1
     private var environment: (any MTLTexture)?
     private let white: any MTLTexture
 
@@ -225,7 +228,7 @@ public final class Renderer {
                 SIMD4(lighting.second.direction, 0), SIMD4(lighting.second.irradiance, 0),
                 SIMD4(lighting.third.direction, 0), SIMD4(lighting.third.irradiance, 0),
                 item.model.x, item.model.y, item.model.z, item.model.w,
-                SIMD4(item.eye, toneMapping == .acesFilmic ? 1 : 0),
+                SIMD4(item.eye, toneMapping == .acesFilmic ? max(0, toneMappingExposure) : -1),
                 item.surface, SIMD4(item.emission, item.occlusion == nil ? 0 : 1),
             ]
             if let shadow {
