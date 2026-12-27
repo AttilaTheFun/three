@@ -20,6 +20,8 @@ On Linux with clang and Bazelisk, run `bazel run //Examples/Gallery:web`. Open t
 
 Choose a scene from the menu in the upper left. For a direct launch, set `ISO_THREE_DEMO=cube` in the environment or browser query. The [cube example](Examples/Gallery/Sources/Gallery/CubeDemo.swift) uses the same scene, shaders and draws in both builds. The host supplies a monotonic clock and the frame's attachments. The colored corner marks make texture orientation visible.
 
+Compare [HDR environments](Fixtures/Environment/README.md) with `ISO_THREE_DEMO=environment`. Change the material and exposure to see how the knot reflects its surroundings.
+
 Set `ISO_THREE_DEMO=instances` to run [dynamic instancing](Fixtures/Instances/README.md) or `ISO_THREE_DEMO=lighting` for the orthographic transparency test.
 
 Set `ISO_THREE_DEMO=fox` for [Multiple animations](Fixtures/Fox/README.md). Watch three independently animated foxes or choose a clip to synchronize them.
