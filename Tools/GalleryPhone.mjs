@@ -3,7 +3,7 @@ import { readdirSync, statSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
 
-export function writeBundle(path, site, {config, schedule, html, modules, installMetrics, summarize, compareFrame}) {
+export function writeBundle(path, site, {config, schedule, html, modules, installMetrics, summarize, compareFrame, idleCadence}) {
     const app = readFileSync(join(site, 'index.html'), 'utf8');
     mkdirSync(path);
     const write = (name, text) => writeFileSync(join(path, name), text);
@@ -57,6 +57,7 @@ export function writeBundle(path, site, {config, schedule, html, modules, instal
 <script type="module">
 const summarize = ${summarize};
 const compareFrame = ${compareFrame};
+const idleCadence = ${idleCadence};
 let reference;
 const config = ${JSON.stringify(config)};
 const schedule = ${JSON.stringify(schedule)};
@@ -67,6 +68,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const scale = devicePixelRatio;
 try {
     for (const engine of schedule) {
+        const idle = config.cadence ? await idleCadence() : undefined;
         const frame = document.createElement('iframe');
         const url = new URL(engine === 'three.js' ? 'reference.html' : 'swift/index.html', location.href);
         url.searchParams.set('ISO_THREE_DEMO', config.demo);
@@ -96,7 +98,7 @@ try {
             link.textContent = link.download;
             document.body.append(link, document.createElement('br'));
         }
-        results.push({...result, hostDpr: scale});
+        results.push({...result, idle, hostDpr: scale});
         status.textContent += result.fps.toFixed(2) + ' submissions/s\\n';
         frame.remove();
         await sleep(1500);
