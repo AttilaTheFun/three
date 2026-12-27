@@ -14,7 +14,11 @@ export function writeBundle(path, site, {config, schedule, html, modules, instal
             write(join('swift', name), readFileSync(file));
         }
     }
-    for (const [name, text] of modules) write(name, text);
+    for (const [name, data] of modules) {
+        mkdirSync(dirname(join(path, name)), {recursive: true});
+        write(name, data);
+    }
+    if (config.demo === 'fox') write('Fox.md', readFileSync('ThirdParty/Fox.md'));
     write('Three.js-LICENSE.txt', readFileSync('ThirdParty/Three.js-LICENSE'));
 
     // Both child documents render at the same logical and physical resolution.
@@ -51,7 +55,9 @@ try {
     for (const engine of schedule) {
         const frame = document.createElement('iframe');
         const url = new URL(engine === 'three.js' ? 'reference.html' : 'swift/index.html', location.href);
-        url.searchParams.set('ISO_THREE_DEMO', config.terrain ? 'terrain' : 'attractors');
+        url.searchParams.set('ISO_THREE_DEMO', config.demo);
+        url.searchParams.set('ISO_THREE_BENCHMARK', '1');
+        url.searchParams.set('ISO_THREE_SHADOWS', config.shadows ? '1' : '0');
         url.searchParams.set('ISO_THREE_POSTER', '1');
         url.searchParams.set('ISO_THREE_COUNT', config.count);
         url.searchParams.set('ISO_THREE_BATCH', engine === 'Swift' ? '1024' : '1');

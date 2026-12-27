@@ -3,6 +3,13 @@ import SwiftUI
 /// Stable IDs double as ISO_THREE_DEMO values and website URL fragments.
 struct Example: Identifiable, Sendable {
     let id, title, detail, source, symbol: String
+
+    static func usesInteractiveSurface(_ id: String) -> Bool {
+        switch id {
+        case "terrain", "attractors", "fox": true
+        default: false
+        }
+    }
 }
 
 let examples = [
@@ -15,6 +22,9 @@ let examples = [
     Example(id: "terrain", title: "Terrain raycasting",
             detail: "Drag to orbit the ridges. Release to mark the nearest face at the center of the view, or pinch to zoom.",
             source: "TerrainDemo", symbol: "triangle"),
+    Example(id: "fox", title: "Multiple animations",
+            detail: "Three independently animated foxes. Pick a motion to share one skeleton, or choose All to compare the three clips.",
+            source: "FoxDemo", symbol: "play.fill"),
     Example(id: "instances", title: "10,000 instances",
             detail: "One mesh draws a field of colored boxes in a single draw call.",
             source: "InstancesDemo", symbol: "square.stack.3d.up"),
@@ -32,20 +42,20 @@ let examples = [
 struct ExamplePicker: View {
     let current: String
     let choose: (String) -> Void
-    @State private var expanded = false
+    @Binding var expanded: Bool
     private let panel = Color(red: 0.10, green: 0.10, blue: 0.14).opacity(0.95)
     private let accent = Color(red: 0.50, green: 0.87, blue: 1)
 
     private var toggle: some View {
         Button(action: { expanded.toggle() }) {
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 Image(systemName: "square.grid.2x2")
                 Text(expanded ? "Examples" : (examples.first { $0.id == current }?.title ?? "Examples"))
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                 Image(systemName: expanded ? "chevron.up" : "chevron.down")
                     .font(.system(size: 12, weight: .bold))
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 12)
             .frame(height: 44)
             .background(RoundedRectangle(cornerRadius: 22).fill(panel))
             .contentShape(Rectangle())

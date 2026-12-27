@@ -22,6 +22,10 @@ Choose a scene from the menu in the upper left. For a direct launch, set `ISO_TH
 
 Set `ISO_THREE_DEMO=instances` to run [dynamic instancing](Fixtures/Instances/README.md) or `ISO_THREE_DEMO=lighting` for the orthographic transparency test.
 
+Set `ISO_THREE_DEMO=fox` for [Multiple animations](Fixtures/Fox/README.md). Watch three independently animated foxes or choose a clip to synchronize them.
+
+Choose **FPS** in the gallery or an embedded example to see submissions per second, median and p95 frame intervals, draw calls and render resolution. The panel samples successful submissions and updates once a second. It excludes loading and resets after resizes or long pauses. Use the benchmark tools for GPU timings.
+
 Set `ISO_THREE_DEMO=attractors` for [262,144 GPU-simulated particles](Fixtures/Attractors/README.md). The same guide covers steady-state WebGPU comparisons with three.js for both particles and terrain.
 
 Set `ISO_THREE_DEMO=terrain` to explore [terrain raycasting](Examples/Gallery/Sources/Gallery/TerrainDemo.swift). Drag to orbit and release to place the cyan cone on the nearest face at the center of the view. Pinch to zoom. On Apple devices you can also tap or click a point on the terrain. A miss hides the cone.
@@ -101,6 +105,8 @@ Reuse a renderer on one device. Import `ThreeIsomer` to construct `try RenderTar
 | Picking | Raycaster from normalized screen coordinates, optional recursive traversal |
 | Depth | depth32Float, less-equal test, mirrored winding. Single sample or a 4× multisample color target with a matching resolve texture |
 | Hosts | Apple SwiftPM, Wasm through Bazel and Isomer 0.81.1 |
+
+Directional shadows support one shadow-casting light per scene, opaque casters and Lambert receivers. A second active shadow light throws `SceneError.invalidShadow`. A masked or blended mesh with `castShadow` enabled throws `RenderError.unsupported` when the shadow pass includes it. Three.js can draw those casters. Double-sided Lambert materials now light back faces from their visible side, which can change existing scenes even with shadows disabled.
 
 Use `Texture.image(width:height:rgba:)` for a decoded top-left color image. This flips Y and treats the bytes as sRGB. Use `Texture(width:height:rgba:)` for raw data. Like Three.js DataTexture it leaves the rows in place and skips color conversion. Both default to bilinear filtering. Set `sampling` to control wrap, minification, magnification and mip filtering. Imported GLB textures use their glTF samplers.
 

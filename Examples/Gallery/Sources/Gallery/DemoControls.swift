@@ -11,12 +11,14 @@ extension View {
                 scene.model?.orbit(x: Float(d.width), y: Float(d.height), ended: false)
                 scene.attractors?.orbit([Float(d.width), Float(d.height)], ended: false)
                 scene.terrain?.orbit([Float(d.width), Float(d.height)], ended: false)
+                scene.fox?.orbit([Float(d.width), Float(d.height)], ended: false)
             }
             .onEnded { value in
                 let d = value.translation
                 scene.model?.orbit(x: Float(d.width), y: Float(d.height), ended: true)
                 scene.attractors?.orbit([Float(d.width), Float(d.height)], ended: true)
                 scene.terrain?.orbit([Float(d.width), Float(d.height)], ended: true)
+                scene.fox?.orbit([Float(d.width), Float(d.height)], ended: true)
                 // The DOM host supplies translation only. A zero size selects
                 // the center ray, as does releasing an orbit on Apple.
                 if abs(d.width) < 3, abs(d.height) < 3, size.width > 0, size.height > 0 {
@@ -32,11 +34,13 @@ extension View {
                 scene.model?.magnify(Float($0), ended: false)
                 scene.attractors?.magnify(Float($0), ended: false)
                 scene.terrain?.magnify(Float($0), ended: false)
+                scene.fox?.magnify(Float($0), ended: false)
             }
             .onEnded {
                 scene.model?.magnify(Float($0), ended: true)
                 scene.attractors?.magnify(Float($0), ended: true)
                 scene.terrain?.magnify(Float($0), ended: true)
+                scene.fox?.magnify(Float($0), ended: true)
             }
         return contentShape(Rectangle()).gesture(orbit.simultaneously(with: zoom))
     }
@@ -90,6 +94,8 @@ struct InteractiveDemo<Surface: View>: View {
             if scene.showsPicker {
                 if scene.demo == "attractors" {
                     ParticleControls(scene: scene)
+                } else if let fox = scene.fox {
+                    FoxControls(demo: fox)
                 } else {
                     TerrainControls(scene: scene)
                 }
@@ -98,11 +104,25 @@ struct InteractiveDemo<Surface: View>: View {
     }
 }
 
-private struct ParticleControls: View {
-    let scene: GalleryScene
+/// Follow changes to the accessibility preference until the visitor
+/// explicitly starts or pauses the animation.
+struct PlaybackButton: View {
+    let setPaused: (Bool) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pauseOverride: Bool?
     private var paused: Bool { pauseOverride ?? reduceMotion }
+
+    var body: some View {
+        galleryControl(paused ? "play.fill" : "pause.fill", paused ? "Play" : "Pause") {
+            pauseOverride = !paused
+        }
+        .onAppear { setPaused(paused) }
+        .onChange(of: paused) { _, value in setPaused(value) }
+    }
+}
+
+private struct ParticleControls: View {
+    let scene: GalleryScene
     @State private var spin: Float = 2.75
 
     private func changeSpin(_ delta: Float) {
@@ -116,16 +136,12 @@ private struct ParticleControls: View {
             galleryControl("minus", "Decrease spin") { changeSpin(-0.25) }
             Text("Spin " + String(spin)).font(.system(size: 14, weight: .semibold))
             galleryControl("plus", "Increase spin") { changeSpin(0.25) }
-            galleryControl(paused ? "play.fill" : "pause.fill", paused ? "Play" : "Pause") {
-                pauseOverride = !paused
-            }
+            PlaybackButton { scene.particlesPaused = $0 }
         }
         .foregroundColor(.white)
         .padding(6)
         .background(RoundedRectangle(cornerRadius: 20).fill(Color(red: 0.10, green: 0.10, blue: 0.14).opacity(0.94)))
         .padding(.bottom, 16)
-        .onAppear { scene.particlesPaused = paused }
-        .onChange(of: paused) { _, value in scene.particlesPaused = value }
     }
 }
 
@@ -142,5 +158,49 @@ private struct TerrainControls: View {
         .padding(6)
         .background(RoundedRectangle(cornerRadius: 20).fill(Color(red: 0.10, green: 0.10, blue: 0.14).opacity(0.94)))
         .padding(.bottom, 16)
+    }
+}
+
+private struct FoxControls: View {
+    let demo: FoxDemo
+    @State private var selected: Int?
+
+    private func mode(_ title: String, _ index: Int?) -> some View {
+        Button(action: {
+            selected = index
+            demo.synchronize(on: index)
+        }) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(selected == index ? .black : .white)
+                .frame(width: index == 0 ? 64 : 46, height: 44)
+                .background(RoundedRectangle(cornerRadius: 14)
+                    .fill(Color(red: 1, green: 0.78, blue: 0.48).opacity(selected == index ? 1 : 0)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(index == nil ? "Independent animations" : "Synchronize " + title))
+    }
+
+    var body: some View {
+        VStack(spacing: 3) {
+            HStack(spacing: 0) {
+                mode("All", nil)
+                ForEach(demo.clips.indices, id: \.self) { index in
+                    mode(demo.clips[index], index)
+                }
+                PlaybackButton { demo.paused = $0 }
+                galleryControl("arrow.counterclockwise", "Reset view") { demo.reset() }
+            }
+            Link("Fox · PixelMannen & tomkranis · Credits ↗",
+                 destination: URL(string: "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Fox")!)
+                .font(.system(size: 11, weight: .medium))
+                .tint(.white)
+                .padding(.bottom, 5)
+        }
+        .foregroundColor(.white)
+        .padding(6)
+        .background(RoundedRectangle(cornerRadius: 20).fill(Color(red: 0.10, green: 0.10, blue: 0.14).opacity(0.94)))
+        .padding(.bottom, 12)
     }
 }

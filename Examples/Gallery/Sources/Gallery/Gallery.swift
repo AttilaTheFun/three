@@ -26,6 +26,8 @@ final class GalleryScene {
     var particlesPaused = true
     private(set) var terrain: TerrainDemo?
     private var lighting: LightingDemo?
+    private(set) var fox: FoxDemo?
+    private var benchmarkFrame = 0
     private(set) var model: ModelDemo?
     private var loading = false
     private var proofStarted = false
@@ -36,6 +38,7 @@ final class GalleryScene {
     private let environment = ProcessInfo.processInfo.environment
 
     let demo: String
+    var meter: FrameMeter?
 
     init(demo: String? = nil) {
         self.demo = demo ?? environment["ISO_THREE_DEMO"] ?? "tokyo"
@@ -49,7 +52,7 @@ final class GalleryScene {
     var interactive: Bool { demo == "tokyo" && environment["ISO_THREE_TIME"] == nil }
     var showsControls: Bool { environment["ISO_THREE_POSTER"] != "1" }
     var showModel: Bool {
-        demo == "tokyo" || demo == "glb"
+        demo == "tokyo" || demo == "glb" || demo == "fox"
     }
 
     func load(page: URL?, done: @escaping @MainActor () -> Void) {
@@ -59,7 +62,14 @@ final class GalleryScene {
         #endif
         loading = true
         Task {
-            do { model = try await ModelDemo(page: page, tokyo: demo == "tokyo") }
+            do {
+                if demo == "fox" {
+                    fox = try await FoxDemo(page: page, shadows: environment["ISO_THREE_SHADOWS"] != "0")
+                    fox?.paused = showsPicker
+                } else {
+                    model = try await ModelDemo(page: page, tokyo: demo == "tokyo")
+                }
+            }
             catch { loadError = error }
             done()
         }
@@ -151,7 +161,8 @@ final class GalleryScene {
                     self.renderer?.onFrameComplete = nil
                     self.attractors?.onFrameComplete = nil
                     let proof = self.environment["ISO_THREE_PROOF"] == "1"
-                    if proof { self.proofStarted = true }
+                    let benchmark = self.environment["ISO_THREE_BENCHMARK"]
+                    if proof || benchmark == "scene" { self.proofStarted = true }
                     Task {
                         do {
                             _ = try result.get()
@@ -163,7 +174,10 @@ final class GalleryScene {
                             if proof && self.demo == "tokyo" {
                                 try await AppleCapture.capture(at: folder, queue: queue, demo: "cube")
                             }
-                            if self.environment["ISO_THREE_BENCHMARK"] == "1" {
+                            if benchmark == "scene" {
+                                try await AppleCapture.benchmarkScene(at: folder, queue: queue, demo: self.demo,
+                                    count: self.attractors?.count, packed: self.environment["ISO_THREE_BATCH"] != "1")
+                            } else if benchmark == "1" {
                                 try await AppleCapture.benchmark(at: folder, queue: queue)
                             }
                         }
@@ -184,11 +198,19 @@ final class GalleryScene {
             #endif
             try probe.render(into: target)
         }
+        else if let fox, let renderer {
+            // For timing comparisons, sample the same poses on both engines
+            // regardless of load time, display refresh rate or skipped frames.
+            let fixed = environment["ISO_THREE_BENCHMARK"] == "1"
+            try fox.update(time: fixed ? Double(benchmarkFrame) / 60 : time, target: target)
+            guard try renderer.render(fox.scene, camera: fox.camera, into: target) else { return }
+            if fixed { benchmarkFrame += 1 }
+        }
         else if let model, let renderer {
-            try model.draw(time: time, target: target, renderer: renderer, interactive: interactive)
+            guard try model.draw(time: time, target: target, renderer: renderer, interactive: interactive) else { return }
         }
         else if let instances, let renderer {
-            try instances.draw(time: time, target: target, renderer: renderer)
+            guard try instances.draw(time: time, target: target, renderer: renderer) else { return }
         }
         else if let attractors {
             attractors.paused = showsPicker && particlesPaused
@@ -196,14 +218,18 @@ final class GalleryScene {
         }
         else if let terrain, let renderer {
             terrain.prepare(target)
-            try renderer.render(terrain.scene, camera: terrain.camera, into: target)
+            guard try renderer.render(terrain.scene, camera: terrain.camera, into: target) else { return }
         }
         else if let lighting, let renderer {
-            try renderer.render(lighting.scene, camera: lighting.camera, into: target)
+            guard try renderer.render(lighting.scene, camera: lighting.camera, into: target) else { return }
         }
         else if let cube, let renderer {
-            try cube.draw(time: time, target: target, renderer: renderer)
+            guard try cube.draw(time: time, target: target, renderer: renderer) else { return }
         }
+        else { return }
+        // Particles draw once to a linear texture, then once to the display.
+        meter?.submit(at: ProcessInfo.processInfo.systemUptime, draws: renderer?.drawCount ?? 2,
+                      width: target.width, height: target.height)
     }
 }
 
@@ -232,6 +258,7 @@ struct GalleryView: View {
     @State private var scene = GalleryScene()
     @State private var loaded = false
     @State private var paused = false
+    @State private var choosing = false
     @State private var failure: String?
 
     // The DOM host installs its device when the first MetalView mounts.
@@ -246,6 +273,7 @@ struct GalleryView: View {
     private var surface: some View {
         MetalView() { frame in
             do { try scene.draw(frame) }
+            catch is CancellationError where Task.isCancelled { return }
             catch { failure = String(describing: error) }
         }
         .ignoresSafeArea()
@@ -305,7 +333,7 @@ struct GalleryView: View {
                     Color(red: 0.88, green: 0.91, blue: 0.92).ignoresSafeArea()
                     ProgressView("Loading scene…")
                 }
-            } else if scene.demo == "attractors" || scene.demo == "terrain" {
+            } else if Example.usesInteractiveSurface(scene.demo) {
                 InteractiveDemo(scene: scene, surface: surface)
             } else if scene.interactive {
                 surface.cameraControls(for: scene)
@@ -315,7 +343,10 @@ struct GalleryView: View {
             }
         }
         .overlay(alignment: .topLeading) {
-            if scene.showsPicker { ExamplePicker(current: scene.demo, choose: select) }
+            if scene.showsPicker { ExamplePicker(current: scene.demo, choose: select, expanded: $choosing) }
+        }
+        .overlay(alignment: .topTrailing) {
+            if scene.showsPicker { StatisticsPanel(scene: scene, obscured: choosing) }
         }
         .onAppear { load(scene) }
         .onOpenURL { url in

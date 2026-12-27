@@ -148,9 +148,10 @@ final class ModelDemo {
         }
     }
 
-    func draw(time: Double, target: RenderTarget, renderer: Renderer, interactive: Bool) throws {
+    @discardableResult
+    func draw(time: Double, target: RenderTarget, renderer: Renderer, interactive: Bool) throws -> Bool {
         try prepare(renderer: renderer)
         try update(time: time, target: target, interactive: interactive)
-        try renderer.render(model.scene, camera: camera, into: target)
+        return try renderer.render(model.scene, camera: camera, into: target)
     }
 }

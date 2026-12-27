@@ -19,9 +19,10 @@ final class CubeDemo {
         cube.rotation.y = Float(time) * 0.6
     }
 
-    func draw(time: Double, target: RenderTarget, renderer: Renderer) throws {
+    @discardableResult
+    func draw(time: Double, target: RenderTarget, renderer: Renderer) throws -> Bool {
         update(time: time, width: target.width, height: target.height)
-        try renderer.render(scene, camera: camera, into: target)
+        return try renderer.render(scene, camera: camera, into: target)
     }
 
     /// Original, asymmetric crate texture. The corner marks make flips visible.

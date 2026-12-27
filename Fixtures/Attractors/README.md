@@ -18,11 +18,12 @@ cp Tools/Gallery*.mjs "$bench/"
 url=http://127.0.0.1:8080/
 node "$bench/GalleryBench.mjs" "$url" 8192 60 15
 node "$bench/GalleryBench.mjs" "$url" terrain 60 15
+node "$bench/GalleryBench.mjs" "$url" fox 60 15
 ```
 
 Each run loads the example and modules at the commit in [upstream.json](../../Compatibility/upstream.json) from GitHub. Only local gallery files and the pinned reference run in Chromium. Both use WebGPU, 800 × 600 at DPR 1, no MSAA, a fixed camera and no UI. The terrain comparison uses the WebGPU renderer with the original plane and noise, a fixed noise slice and no canvas enlargement. It measures drawing the stationary view, excluding per-input picking. The particle comparison runs the original TSL kernels with the same seeds and count as Swift.
 
-Arguments after the URL select particle count or terrain, measured intervals and warmup submissions. The script records the submission after both the indexed draw and canvas texture acquisition. This includes the separate display pass in three.js. It checks the number of compute dispatches between measured draws and waits for the last submission to complete. It excludes loading, shader compilation during startup and warmup. The first and last timestamps define throughput, and percentiles use nearest rank. These are **submission intervals** including browser pacing and backpressure. They do not measure GPU execution time or guarantee presentation. Refresh rate can cap throughput.
+Arguments after the URL select particle count, terrain or fox, measured intervals and warmup submissions. The script records the submission after both the indexed draw and canvas texture acquisition. This includes the separate display pass in three.js. It checks the number of compute dispatches between measured draws and waits for the last submission to complete. It excludes loading, shader compilation during startup and warmup. The first and last timestamps define throughput, and percentiles use nearest rank. These are **submission intervals** including browser pacing and backpressure. They do not measure GPU execution time or guarantee presentation. Refresh rate can cap throughput.
 
 - Set `JS_FIRST=1` to reverse run order. Repeat on an idle machine and record browser, adapter, build mode and viewport.
 - Set `ENGINE=Swift`, `ENGINE=Swift-unpacked` (particles only) or `ENGINE=three.js` for an individual run. `CAPTURE=/tmp/check` saves an image per engine after the same number of steps.
@@ -87,3 +88,18 @@ A separate short full-count check used four warmup submissions and eight measure
 At 800 × 600, compare the 262,144-particle images with four warmup submissions and eight measured intervals. This short run checks pixels at step 12. Use longer runs for performance.
 
 With Chromium 161 and SwiftShader the previous single-pass Swift implementation converted each sprite to sRGB before blending. Its mean absolute RGB difference from the pinned three.js frame was 0.710 on a 0–255 scale. With the linear intermediate texture this fell to 0.009. The number of pixels where any channel differed by more than 10 fell from 11,608 to 34. Both engines now issue two draws. The timing table above predates this extra pass.
+
+### Measure an Apple Metal scene
+
+Launch the optimized macOS or iOS gallery with these environment variables. The capture folder must be writable. Use `Documents` on iOS. The existing `ISO_THREE_BENCHMARK=1` proof suite is unchanged.
+
+```sh
+ISO_THREE_DEMO=attractors
+ISO_THREE_COUNT=262144
+ISO_THREE_BENCHMARK=scene
+ISO_THREE_CAPTURE=Documents
+```
+
+Select `terrain` to measure raycasting terrain with its marker. The app stops the live loop after the first completed frame. It captures the scene, then runs a fresh 800×600 RGBA8 offscreen scene through 60 warmup and 180 measured submissions. The resulting `attractors-benchmark.json` or `terrain-benchmark.json` includes raw samples and nearest-rank summaries.
+
+The runner waits for each GPU completion. Serialized frames/s includes that wait and callback scheduling, so compare it only against the same native runner. The browser pacing series can overlap work. CPU time measures elapsed time through submission. GPU time uses Metal command buffer timestamps and is omitted when unavailable. The Metal allocated byte count is a device allocation snapshot for this app, including the paused live scene. Draw and dispatch counts come from the scene renderer or the particle encoder's fixed one-step simulation and two graphics passes.
