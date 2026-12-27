@@ -12,7 +12,7 @@ for entry in ["probeVertex", "probeFragment"] {
 let mesh = try MSLTranslator(source: Renderer.shader)
 let shadow = try MSLTranslator(source: Renderer.shadowShader)
 for language: ShaderLanguage in [.wgsl, .glsl] {
-    for entry in ["meshVertex", "meshFragment", "basicVertex", "basicFragment"] {
+    for entry in ["meshVertex", "meshFragment", "lambertFragment", "basicVertex", "basicFragment"] {
         _ = try mesh.translate(entryPoint: entry, to: language)
         print("Translated \(entry) to \(language)")
     }

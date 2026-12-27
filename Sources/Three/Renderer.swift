@@ -24,12 +24,14 @@ public final class Renderer {
         let samples: Int
         let basic: Bool
         let receiver: Bool
+        let lambert: Bool
 
         init(color: MTLPixelFormat, samples: Int, item: DrawPacket, toneMapping: ToneMapping, shadows: Bool) {
             self.color = color
             self.samples = samples
             blend = item.alphaMode == .blend
             receiver = shadows && item.receiveShadow && item.lit
+            lambert = item.lit && !receiver && item.alphaMode == .opaque
             basic = item.alphaMode == .opaque && item.instances == nil && toneMapping == .none
                 && !item.lit && !item.standard && !item.sky
         }
@@ -391,7 +393,7 @@ public final class Renderer {
             encoder.setFragmentSamplerState(samplers[item.texture?.sampling ?? TextureSampling()], index: 0)
             if key.receiver {
                 encoder.setFragmentTexture(frame.shadowMap, index: 1)
-            } else if !key.basic {
+            } else if !key.basic && !key.lambert {
                 encoder.setFragmentTexture(item.occlusion.flatMap { textures[$0.key] } ?? white, index: 1)
                 encoder.setFragmentTexture(environment ?? brdf ?? white, index: 2)
                 encoder.setFragmentTexture(item.emissiveMap.flatMap { textures[$0.key] } ?? white, index: 3)
@@ -526,7 +528,7 @@ public final class Renderer {
             descriptor.vertexDescriptor = Self.vertexDescriptor(instances: !key.basic)
             descriptor.vertexFunction = library.makeFunction(name: key.basic ? "basicVertex" : "meshVertex")
             descriptor.fragmentFunction = key.receiver ? shadowPass?.receiver
-                : library.makeFunction(name: key.basic ? "basicFragment" : "meshFragment")
+                : library.makeFunction(name: key.basic ? "basicFragment" : key.lambert ? "lambertFragment" : "meshFragment")
             descriptor.depthAttachmentPixelFormat = .depth32Float
             let color = descriptor.colorAttachments[0]!
             color.pixelFormat = key.color

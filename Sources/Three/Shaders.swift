@@ -295,6 +295,20 @@ extension Renderer {
         return (diffuse + specular) * energy.rgb * (nl * ray.w * 0.318309886);
     }
 
+    // Lambert lighting only uses the base map. In particular, adding
+    // metallic-roughness lights must not affect the cost of this pipeline.
+    fragment float4 lambertFragment(Surface input [[stage_in]], constant Draw &draw [[buffer(1)]],
+                                    bool facing [[front_facing]], texture2d<float> image [[texture(0)]],
+                                    sampler linearSampler [[sampler(0)]]) {
+        float4 color = image.sample(linearSampler, input.uv) * draw.tint * input.color;
+        float3 n = normalize(input.normal);
+        if (!facing && draw.options.z > 0.5) { n = -n; }
+        float3 energy = lambert(n, draw.eye.xyz - input.view, float3(1.0), draw.ambient.rgb,
+                                draw.lightDirection, draw.lightColor, draw.direction2, draw.color2,
+                                draw.direction3, draw.color3);
+        return displayColor(float4(color.rgb * energy * 0.318309886, color.a), draw.outputSettings);
+    }
+
     fragment float4 meshFragment(Surface input [[stage_in]], constant Draw &draw [[buffer(1)]],
                                  bool facing [[front_facing]], texture2d<float> image [[texture(0)]],
                                  texture2d<float> ao [[texture(1)]], texture2d<float> sky [[texture(2)]],
