@@ -37,24 +37,26 @@ extension Renderer {
         float3 normal [[attribute(1)]];
         float2 uv [[attribute(2)]];
         float2 uv1 [[attribute(3)]];
+        float4 axisX [[attribute(4)]];
+        float4 axisY [[attribute(5)]];
+        float4 axisZ [[attribute(6)]];
+        float4 translation [[attribute(7)]];
+        float4 tint [[attribute(8)]];
     };
 
-    vertex Surface meshVertex(MeshVertex input [[stage_in]], uint instance [[instance_id]],
-                              const device float4 *records [[buffer(2)]],
-                              constant Draw &draw [[buffer(1)]]) {
+    vertex Surface meshVertex(MeshVertex input [[stage_in]], constant Draw &draw [[buffer(1)]]) {
         float3 p = input.position;
         float v = input.uv.y;
         Surface result;
-        uint start = instance * 5u;
-        float4 axisX = records[start];
-        float4 axisY = records[start+1u];
-        float4 axisZ = records[start+2u];
-        float4 local = axisX * p.x + axisY * p.y + axisZ * p.z + records[start+3u];
+        float4 axisX = input.axisX;
+        float4 axisY = input.axisY;
+        float4 axisZ = input.axisZ;
+        float4 local = axisX * p.x + axisY * p.y + axisZ * p.z + input.translation;
         float4 world = draw.model * local;
         result.view = draw.eye.xyz - world.xyz;
         result.uv1 = input.uv1;
         result.position = draw.clip * local;
-        result.color = records[start+4u];
+        result.color = input.tint;
         result.uv = float2(input.uv.x, mix(v, 1.0 - v, draw.options.x));
         float3 n = input.normal;
         float3 nx = cross(axisY.xyz, axisZ.xyz);
@@ -77,7 +79,12 @@ extension Renderer {
         float2 uv;
     };
 
-    vertex BasicSurface basicVertex(MeshVertex input [[stage_in]], constant Draw &draw [[buffer(1)]]) {
+    struct BasicVertex {
+        float3 position [[attribute(0)]];
+        float2 uv [[attribute(2)]];
+    };
+
+    vertex BasicSurface basicVertex(BasicVertex input [[stage_in]], constant Draw &draw [[buffer(1)]]) {
         BasicSurface result;
         result.position = draw.clip * float4(input.position, 1.0);
         float v = input.uv.y;
