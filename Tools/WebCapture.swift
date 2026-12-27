@@ -238,6 +238,125 @@ func interact(root: String, output: String) throws {
     throw CaptureError.invalidResponse("Fox statistics")
 }
 
+// Check what Chrome exposes to assistive technology before and after
+// Swift takes over, with the sidebar expanded and in its compact layout.
+func checkAccessibility(root: String, url: String) throws {
+    typealias Object = [String: Any]
+    func command(_ name: String, _ parameters: Object = [:]) throws -> Object {
+        try request(root + "/goog/cdp/execute", ["cmd": name, "params": parameters]) as? Object ?? [:]
+    }
+    func value(_ node: Object, _ key: String) -> String {
+        (node[key] as? Object)?["value"] as? String ?? ""
+    }
+    func property(_ node: Object, _ key: String) -> Any? {
+        let record = (node["properties"] as? [Object])?.first { $0["name"] as? String == key }
+        return (record?["value"] as? Object)?["value"]
+    }
+    func verifyTab(_ target: String) throws {
+        for _ in 0..<24 {
+            for type in ["keyDown", "keyUp"] {
+                _ = try command("Input.dispatchKeyEvent", [
+                    "type": type, "code": "Tab", "key": "Tab", "windowsVirtualKeyCode": 9,
+                ])
+            }
+            let focused = try request(root + "/execute/sync", ["script": """
+                const el = document.activeElement;
+                return el.matches('button,[role=button]') ? el.innerText : '';
+                """, "args": []]) as? String
+            if focused?.contains(target) == true { return }
+        }
+        throw CaptureError.invalidResponse("Tab did not reach " + target)
+    }
+
+    _ = try command("Accessibility.enable")
+    defer {
+        _ = try? command("Emulation.setScriptExecutionDisabled", ["value": false])
+        _ = try? command("Accessibility.disable")
+    }
+    for prebuilt in [true, false] {
+        _ = try command("Emulation.setScriptExecutionDisabled", ["value": prebuilt])
+        let widths = prebuilt ? [320, 390, 700, 1300] : [1300, 390]
+        for width in widths {
+            let compact = width < 700
+            _ = try command("Emulation.setDeviceMetricsOverride", [
+                "width": width, "height": compact ? 844 : 960, "deviceScaleFactor": 1, "mobile": compact,
+            ])
+            for path in ["", "quick-start/", "documentation/", "examples/"] {
+                _ = try request(root + "/url", ["url": url + path])
+                let state = "\(path) \(width) \(prebuilt ? "prerendered" : "live")"
+                let scene = path.isEmpty || path == "examples/"
+                if prebuilt {
+                    // An accessible link may still be beyond the edge of the prerendered page.
+                    let issue = try request(root + "/execute/sync", ["script": """
+                        const root = [...document.querySelectorAll('div[data-iso-prebuilt]')]
+                            .find(el => el.getBoundingClientRect().width > 0);
+                        if (!root || innerWidth !== arguments[0]) return "Unexpected viewport";
+                        const links = [...root.querySelectorAll('a')].filter(el => el.getBoundingClientRect().width > 0);
+                        for (const name of ["Quick Start", "Documentation", "Examples", "GitHub"]) {
+                            const tab = links.find(el => el.innerText.trim() === name);
+                            if (!tab) return "Missing " + name;
+                            const r = tab.getBoundingClientRect();
+                            if (r.height <= 0 || r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight)
+                                return name + " outside viewport " + JSON.stringify(r);
+                        }
+                        return "";
+                        """, "args": [width]]) as? String
+                    guard issue == "" else {
+                        throw CaptureError.invalidResponse((issue ?? "Missing tab measurements") + " at " + state)
+                    }
+                } else {
+                    var loaded = false
+                    for _ in 0..<100 {
+                        let ready = try request(root + "/execute/sync", ["script": """
+                            return !document.querySelector('[data-iso-prebuilt]') && !!document.querySelector('h1')
+                                && (!arguments[0] || document.body.innerText.split('\\n').includes('Reset'));
+                            """, "args": [scene]])
+                        if ready as? Bool == true { loaded = true; break }
+                        Thread.sleep(forTimeInterval: 0.2)
+                    }
+                    guard loaded else { throw CaptureError.invalidResponse("Page did not become live at " + state) }
+                }
+                let nodes = (try command("Accessibility.getFullAXTree")["nodes"] as? [Object] ?? [])
+                    .filter { $0["ignored"] as? Bool != true }
+                func names(_ role: String) -> [String] {
+                    nodes.filter { value($0, "role") == role }.map { value($0, "name") }
+                }
+                let headings = nodes.filter { value($0, "role") == "heading" && property($0, "level") as? Int == 1 }
+                let links = names("link")
+                guard headings.count == 1, !value(headings[0], "name").isEmpty,
+                      ["Quick Start", "Documentation", "Examples", "GitHub"].allSatisfy(links.contains)
+                else { throw CaptureError.invalidResponse("Navigation and heading at " + state) }
+                if path == "quick-start/" || path == "documentation/" {
+                    let label = path == "quick-start/" ? "Swift example, textured cube" : "Swift example, Scenes and cameras"
+                    let unnamed = nodes.contains {
+                        property($0, "focusable") as? Bool == true && value($0, "role") != "RootWebArea"
+                            && value($0, "name").isEmpty
+                    }
+                    guard !unnamed, names("group").contains(label) else {
+                        throw CaptureError.invalidResponse("Missing code scroll label at " + state)
+                    }
+                }
+                if !prebuilt {
+                    let buttons = names("button")
+                    if scene {
+                        guard buttons.contains("Reset"), buttons.contains("Play") || buttons.contains("Pause")
+                        else { throw CaptureError.invalidResponse("Playback buttons at " + state) }
+                    }
+                    if path.isEmpty { try verifyTab("Reset") }
+                    if path == "documentation/" || path == "examples/" {
+                        let target = compact ? "Browse +" : (path == "documentation/" ? "Instancing" : "Textured cube")
+                        guard buttons.contains(where: { $0.contains(target) }) else {
+                            throw CaptureError.invalidResponse("Missing sidebar button at " + state)
+                        }
+                        try verifyTab(target)
+                    }
+                }
+                print("Accessibility passed", state)
+            }
+        }
+    }
+}
+
 // The published tree has a Swift site one level above its standalone gallery.
 // Visit the actual paths, including direct loads that bypass the home page.
 func checkSite(root: String, url: String, output: String) throws {
@@ -278,6 +397,7 @@ func checkSite(root: String, url: String, output: String) throws {
         return try run("/usr/bin/convert", [file, "-alpha", "off", "-depth", "8", "rgb:-"])
     }
 
+    try checkAccessibility(root: root, url: url)
     for (name, width, height) in [("desktop", 1300, 960), ("phone", 390, 844)] {
         try command("Emulation.setDeviceMetricsOverride", [
             "width": width, "height": height, "deviceScaleFactor": 1, "mobile": name == "phone",
