@@ -48,6 +48,15 @@ import Three
 
     private let environment: [UInt8]
     private weak var prepared: Renderer?
+    private struct Frame: Equatable {
+        let width, height: Int
+        let pose: SIMD3<Float>
+        let finish: Finish
+        let settings: Settings
+        let elapsed: Double
+    }
+    private var submitted: Frame?
+    private weak var submittedQueue: (any MTLCommandQueue)?
     private var field: MarchingCubes
     private var mesh: Mesh?
     private var lastTime: Double?
@@ -131,10 +140,25 @@ import Three
         }
     }
 
+    /// Keep the last presented image while paused. An edit, orbit or resize
+    /// still draws once. Deterministic captures and benchmark runs draw every
+    /// sample, even when the requested time happens to be the same.
+    func render(time: Double, fixed: Bool, target: RenderTarget, renderer: Renderer) throws -> Bool {
+        try update(time: time, fixed: fixed, target: target, renderer: renderer)
+        let frame = Frame(width: target.width, height: target.height, pose: [azimuth, elevation, distance],
+                          finish: finish, settings: settings, elapsed: elapsed)
+        if !fixed, submittedQueue === target.queue, submitted == frame { return false }
+        guard try renderer.render(scene, camera: camera, into: target) else { return false }
+        submittedQueue = target.queue
+        submitted = frame
+        return true
+    }
+
     func update(time: Double, fixed: Bool, target: RenderTarget, renderer: Renderer) throws {
         if renderer !== prepared {
             try renderer.setEnvironment(rgba16Float: environment)
             prepared = renderer
+            submitted = nil
         }
         if fixed { elapsed = time * 0.5 }
         else if !paused, let lastTime {

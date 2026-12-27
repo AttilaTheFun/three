@@ -37,6 +37,35 @@ Each JSON line includes raw intervals and the count over 25 ms. `drawCalls` list
 
 On adapters offering timestamp queries, `gpuPasses` sums the compute and render pass durations for each frame. One readback occurs after the measured work. This excludes copies, gaps between passes, and presentation. Browsers may reduce timer precision. `memory` reports requested WebGPU buffer bytes less explicit destroys, the peak of that counter, WebAssembly linear memory size and the browser’s approximate JS heap reading. These numbers overlap and must not be added. They exclude textures and driver overhead. Garbage collection can reclaim buffers without an explicit destroy, and Chrome may round heap readings substantially.
 
+### Summarize repeated runs
+
+Keep one gallery build, device and workload per file. Record the Swift revision and build flags alongside it. The `commit` field identifies the upstream reference. Use the same runner for the unprofiled and profiled files.
+
+For desktop runs, set `GALLERY_BUILD` to a label identifying the actual served build, including any runtime changes. The offline phone runner automatically fingerprints the gallery files with SHA-256 before adding the probes. Both store this identifier as `galleryBuild` on every record, including the paired three.js runs. The report rejects mismatched identifiers. Desktop results without a label can still be pooled, so verify their provenance manually.
+
+```sh
+export GALLERY_BUILD="$(git rev-parse HEAD)-opt"  # When serving this clean checkout's optimized build
+ROUNDS=4 node "$bench/GalleryBench.mjs" "$url" 8192 180 60 > pacing.jsonl
+ROUNDS=4 PROFILE=1 node "$bench/GalleryBench.mjs" "$url" 8192 96 36 > costs.jsonl
+node Tools/GalleryReport.mjs pacing.jsonl costs.jsonl
+```
+
+The report also accepts the phone runner’s downloaded JSON lines. Each file produces a separate Markdown table. Times show median / p95 in milliseconds from pooled raw samples. Submissions per second divide total intervals by total elapsed time. Memory columns show peak observed WebGPU buffer and Wasm bytes. A dash denotes an unavailable or inapplicable measurement.
+
+Check the canvas format and particle batch size for each engine. Device, workload or profiling changes within one file cause an error. The report also rejects image comparisons, missing timing samples and mismatched per-frame Marching Cubes triangle counts. Run its unit tests with `node --test Tools/GalleryReport.test.mjs`.
+
+### Check the same rendered frame
+
+Run a short image check before timing. This example uses three.js as the first run and compares the final 800 × 600 canvas after 18 frames.
+
+```sh
+CHECK_IMAGE=1 JS_FIRST=1 CAPTURE=/tmp/particles node "$bench/GalleryBench.mjs" "$url" 8192 12 6
+```
+
+The first image is the reference for every later run in that invocation, including repeated rounds. Each JSON record adds an `image` field with the reference engine, mean absolute RGB error on a 0–255 scale, maximum channel error, number of changed pixels and counts above 3, 10 and 32 levels in any channel. `nonblack` counts pixels with any color channel above 10. Examine the images as well as the numbers. A blank canvas or a missing draw can make a benchmark look fast. Small outline and subpixel differences are common between renderers.
+
+The copy happens after the last recorded submission. Run with `CHECK_IMAGE` unset for performance measurements. With `BUNDLE`, use the same flag to add PNG download links and comparison data to the offline page. The offline page does not send images to the server.
+
 ### Run on a phone
 
 Build the optimized gallery and export a fresh, self-contained test folder. This mode needs only Node 22 and curl on the build machine.

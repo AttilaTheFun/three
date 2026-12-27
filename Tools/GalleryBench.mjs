@@ -1,18 +1,20 @@
 // Run from the repo root with a served Gallery URL. See Fixtures/Attractors.
 import { addPanorama, environmentScene } from './GalleryEnvironment.mjs';
-import { installMetrics, summarize } from './GalleryMetrics.mjs';
+import { instancesScene } from './GalleryInstances.mjs';
+import { compareFrame, installMetrics, summarize } from './GalleryMetrics.mjs';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
 const [url, size = '8192', frames = '60', warmup = '15'] = process.argv.slice(2);
 const terrain = size === 'terrain', fox = size === 'fox', environment = size === 'environment';
 const scatter = size === 'scatter', marching = size === 'marching';
-const demo = terrain || fox || environment || scatter || marching ? size : 'attractors';
+const instances = size === 'instances';
+const demo = instances || terrain || fox || environment || scatter || marching ? size : 'attractors';
 const shadows = fox && process.env.SHADOWS !== '0';
-const count = terrain ? 130050 : fox ? 3 : environment ? 6000 : scatter ? 2000 : marching ? 10 : Number(size);
+const count = instances ? 10000 : terrain ? 130050 : fox ? 3 : environment ? 6000 : scatter ? 2000 : marching ? 10 : Number(size);
 const samples = Number(frames), warm = Number(warmup);
 if (!url || ![count, samples, warm].every(n => Number.isSafeInteger(n) && n > 0) || count > 262144)
-    throw Error('Usage: node Tools/GalleryBench.mjs URL [terrain, fox, environment, scatter, marching or particles 1..262144] [samples] [warmup]');
+    throw Error('Usage: node Tools/GalleryBench.mjs URL [instances, terrain, fox, environment, scatter, marching or particles 1..262144] [samples] [warmup]');
 const { commit } = JSON.parse(readFileSync('Compatibility/upstream.json'));
 function upstream(path, encoding = 'utf8') {
     return execFileSync('curl', ['-fsSL', '--retry', '2',
@@ -22,7 +24,7 @@ function upstream(path, encoding = 'utf8') {
 
 // Keep the actual TSL init, compute and draw. Remove debug helpers, inspector
 // and camera input from the timed reference. Use the same fixed camera and seeds.
-const source = fox || environment ? null : upstream(marching ? 'examples/webgl_marchingcubes.html'
+const source = instances || fox || environment ? null : upstream(marching ? 'examples/webgl_marchingcubes.html'
                                 : scatter ? 'examples/webgl_instancing_scatter.html'
                                 : terrain ? 'examples/webgl_geometry_terrain_raycast.html'
                                 : 'examples/webgpu_tsl_compute_attractors_particles.html');
@@ -79,8 +81,6 @@ scene.add(marker);
 renderer.setAnimationLoop(() => renderer.render(scene,camera));`;
 }
 
-// Preserve the original sample, lifecycle and transform updates. Replace the
-// wall clock with the frame counter and share the seeded sequence with Swift.
 // Use the original scalar field and material on a deterministic 60 Hz clock.
 // The camera looks at the origin as it does after OrbitControls initializes.
 function marchingScene() {
@@ -104,6 +104,8 @@ renderer.setAnimationLoop(() => {
 });`;
 }
 
+// Preserve the original sample, lifecycle and transform updates. Replace the
+// wall clock with the frame counter and share the seeded sequence with Swift.
 function scatterScene() {
     const code = `import { MeshSurfaceSampler } from './math/MeshSurfaceSampler.js';
 import { GLTFLoader } from './loaders/GLTFLoader.js';
@@ -139,7 +141,7 @@ renderer.setClearColor('#000000');
 document.body.appendChild(renderer.domElement);
 await renderer.init();
 if (!renderer.backend.isWebGPUBackend) throw Error('Expected WebGPU');
-${terrain ? terrainScene() : fox ? foxScene() : environment ? environmentScene() : scatter ? scatterScene() : marching ? marchingScene() : particleScene()}
+${instances ? instancesScene(count) : terrain ? terrainScene() : fox ? foxScene() : environment ? environmentScene() : scatter ? scatterScene() : marching ? marchingScene() : particleScene()}
 </script>`;
 const modules = new Map();
 if (marching) {
@@ -162,7 +164,8 @@ for (const name of ['three.core.js','three.nodes.js','three.webgpu.js','three.ts
     modules.set(name, upstream('build/' + name));
 
 const profile = process.env.PROFILE === '1';
-const config = {demo, shadows, count, warm, samples, commit, profile};
+const checkImage = process.env.CHECK_IMAGE === '1';
+const config = {demo, shadows, count, warm, samples, commit, profile, checkImage};
 const engines = demo !== 'attractors' ? ['Swift','three.js'] : ['Swift','Swift-unpacked','three.js'];
 if (process.env.JS_FIRST) engines.reverse();
 const only = process.env.ENGINE;
@@ -174,12 +177,14 @@ const schedule = Array.from({length: rounds}, (_, i) => i % 2 ? selected.toRever
 
 if (process.env.BUNDLE) {
     const { writeBundle } = await import('./GalleryPhone.mjs');
-    writeBundle(process.env.BUNDLE, url, {config, schedule, html, modules, installMetrics, summarize});
+    writeBundle(process.env.BUNDLE, url, {config, schedule, html, modules, installMetrics, summarize, compareFrame});
 } else {
     await runDesktop();
 }
 
 async function runDesktop() {
+    // The served app can come from a different checkout than this runner.
+    const galleryBuild = process.env.GALLERY_BUILD;
     const { chromium } = await import('playwright');
     const software = process.env.SWIFTSHADER === '1';
     const browser = await chromium.launch({
@@ -188,6 +193,7 @@ async function runDesktop() {
             '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--ignore-gpu-blocklist'] : []
     });
 
+    let reference;
     async function run(engine) {
         const page = await browser.newPage({viewport: {width: 800, height: 600}, deviceScaleFactor: 1});
         const errors = [];
@@ -212,7 +218,7 @@ async function runDesktop() {
                 target.searchParams.set('ISO_THREE_BENCHMARK', '1');
                 target.searchParams.set('ISO_THREE_SHADOWS', shadows ? '1' : '0');
                 target.searchParams.set('ISO_THREE_POSTER', '1');
-                target.searchParams.set('ISO_THREE_COUNT', size);
+                target.searchParams.set('ISO_THREE_COUNT', String(count));
                 target.searchParams.set('ISO_THREE_BATCH', engine === 'Swift' ? '1024' : '1');
                 await page.goto(target.href);
             }
@@ -220,7 +226,13 @@ async function runDesktop() {
                 {timeout: 180000, polling: 200});
             const {stats, error} = await page.evaluate(() => ({stats: window.benchResult, error: window.benchError}));
             if (error || errors.length) throw Error(error ?? errors[0]);
-            console.log(JSON.stringify({...summarize(stats, {...config, engine}), software, chrome: browser.version()}));
+            const result = summarize(stats, {...config, engine, galleryBuild});
+            if (checkImage) {
+                const {png, metrics} = await page.evaluate(compareFrame, {engine, reference});
+                reference ??= {engine, png};
+                result.image = metrics;
+            }
+            console.log(JSON.stringify({...result, software, chrome: browser.version()}));
             if (process.env.CAPTURE) await page.screenshot({path: process.env.CAPTURE + '-' + engine + '.png'});
         } catch (e) {
             throw Error(engine + ': ' + e.message + ' ' + errors.join(' '), {cause:e});

@@ -231,9 +231,9 @@ final class GalleryScene {
         }
         else if let marching, let renderer {
             let timing = environment["ISO_THREE_BENCHMARK"] == "1"
-            try marching.update(time: timing ? Double(benchmarkFrame) / 60 : time,
-                                fixed: timing || environment["ISO_THREE_TIME"] != nil, target: target, renderer: renderer)
-            guard try renderer.render(marching.scene, camera: marching.camera, into: target) else { return }
+            let fixed = timing || environment["ISO_THREE_TIME"] != nil
+            guard try marching.render(time: timing ? Double(benchmarkFrame) / 60 : time,
+                                      fixed: fixed, target: target, renderer: renderer) else { return }
             if timing { benchmarkFrame += 1 }
         }
         else if let scatter, let renderer {
@@ -268,7 +268,10 @@ final class GalleryScene {
             guard try model.draw(time: time, target: target, renderer: renderer, interactive: interactive) else { return }
         }
         else if let instances, let renderer {
-            guard try instances.draw(time: time, target: target, renderer: renderer) else { return }
+            let fixed = environment["ISO_THREE_BENCHMARK"] == "1"
+            let sample = fixed ? Double(benchmarkFrame) / 60 : time
+            guard try instances.draw(time: sample, target: target, renderer: renderer) else { return }
+            if fixed { benchmarkFrame += 1 }
         }
         else if let attractors {
             attractors.paused = showsPicker && particlesPaused
