@@ -56,7 +56,10 @@ public final class Renderer {
     }
 
     private var shadowPass: ShadowPass?
-    private let frames = [Frame(), Frame(), Frame()]
+    // Each scene pass needs distinct CPU-written buffers until the whole
+    // command retires. A slot can reuse the same sequence on its next frame.
+    private var frames = [[Frame()], [Frame()], [Frame()]]
+    private var encoding: (command: any MTLCommandBuffer, slot: Int, next: Int)?
     private var pipelines: [PipelineKey: any MTLRenderPipelineState] = [:]
     private var depthStates: [Bool: any MTLDepthStencilState] = [:]
     private var buffers: [UInt64: Buffers] = [:]
@@ -129,7 +132,30 @@ public final class Renderer {
             throw RenderError.commandFailed("Cannot allocate command buffer")
         }
         let snapshot = try SceneSnapshot(scene, camera: camera)
-        try draw(snapshot, into: target, command: command, frame: frames[lease.slot])
+        try draw(snapshot, into: target, command: command, frame: frames[lease.slot][0])
+        commit(command, into: target, retaining: snapshot, lease: consume lease)
+    }
+
+    /// Submit several scene and postprocessing passes as one interactive frame.
+    /// Encode into the supplied command buffer. Presentation, submission and
+    /// the completion callback belong to the renderer.
+    @discardableResult
+    public func render(into target: RenderTarget, encode: (any MTLCommandBuffer) throws -> Void) throws -> Bool {
+        guard target.device === device else { throw RenderError.invalidTarget("Mismatched devices") }
+        return try slots.interactive { (lease: consuming FrameLease) in
+            guard let command = target.queue.makeCommandBuffer() else {
+                throw RenderError.commandFailed("Cannot allocate command buffer")
+            }
+            let previous = encoding
+            encoding = (command, lease.slot, 0)
+            defer { encoding = previous }
+            try encode(command)
+            commit(command, into: target, retaining: nil, lease: consume lease)
+        }
+    }
+
+    private func commit(_ command: any MTLCommandBuffer, into target: RenderTarget,
+                        retaining snapshot: SceneSnapshot?, lease: consuming FrameLease) {
         if let drawable = target.drawable { command.present(drawable) }
         let callback = onFrameComplete
         lease.submit { retire in
@@ -148,12 +174,21 @@ public final class Renderer {
         }
     }
 
-    /// The caller owns presentation and commit. Use independent transient
-    /// storage so an abandoned command cannot exhaust the interactive pool.
+    /// The caller owns presentation and commit. For a command supplied by
+    /// render(into:encode:), reuse the retired buffers for this pass. An
+    /// external command uses independent storage and cannot hold a slot.
     public func encode(_ scene: Scene, camera: Camera, into target: RenderTarget,
                        commandBuffer: any MTLCommandBuffer) throws {
         let snapshot = try SceneSnapshot(scene, camera: camera)
-        try draw(snapshot, into: target, command: commandBuffer, frame: Frame())
+        let frame: Frame
+        if let scope = encoding, scope.command === commandBuffer {
+            if frames[scope.slot].count == scope.next { frames[scope.slot].append(Frame()) }
+            frame = frames[scope.slot][scope.next]
+            encoding?.next += 1
+        } else {
+            frame = Frame()
+        }
+        try draw(snapshot, into: target, command: commandBuffer, frame: frame)
         commandBuffer.addCompletedHandler { _ in withExtendedLifetime(snapshot) {} }
     }
 
@@ -215,8 +250,9 @@ public final class Renderer {
             let cutoff: Float
             if case .mask(let threshold) = item.alphaMode { cutoff = threshold }
             else { cutoff = -1 }
-            let options = SIMD4<Float>(item.texture?.flipY == true ? 1 : 0, cutoff,
-                                       manualTransfer ? 1 : 0, blend ? 1 : 0)
+            let options = SIMD4<Float>(item.texture?.flipY == true ? 1 : 0, cutoff, 0, 0)
+            let output = SIMD4<Float>(toneMapping.shaderMode, max(0, toneMappingExposure),
+                                      manualTransfer ? 1 : 0, blend ? 1 : 0)
             let clip = item.clip
             let inverse = item.inverseWorld ?? Matrix4()
             let sign: Float = item.side == .back ? -1 : 1
@@ -228,7 +264,7 @@ public final class Renderer {
                 SIMD4(lighting.second.direction, 0), SIMD4(lighting.second.irradiance, 0),
                 SIMD4(lighting.third.direction, 0), SIMD4(lighting.third.irradiance, 0),
                 item.model.x, item.model.y, item.model.z, item.model.w,
-                SIMD4(item.eye, toneMapping == .acesFilmic ? max(0, toneMappingExposure) : -1),
+                SIMD4(item.eye, 0), output,
                 item.surface, SIMD4(item.emission, item.occlusion == nil ? 0 : 1),
             ]
             if let shadow {
@@ -353,7 +389,7 @@ public final class Renderer {
         guard previous.immutableVersion != key.version else { return }
 
         // A change switches the geometry to per-slot vertex storage. Only the
-        // retired slot belongs to us. encode(_:...) supplies a fresh Frame
+        // retired slot belongs to us. External commands use a fresh Frame
         // because its caller can hold the command buffer for an arbitrary time.
         let stream = frame.streams[key.id]
         let bytes = data.packed.count * MemoryLayout<Float>.stride

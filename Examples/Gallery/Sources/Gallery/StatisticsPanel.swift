@@ -6,6 +6,7 @@ struct StatisticsPanel: View {
     var obscured = false
     @State private var expanded = false
     @State private var reading: FrameMeter.Reading?
+    @State private var resolution: String?
 
     private var background: Color { Color(red: 0.10, green: 0.10, blue: 0.14).opacity(0.94) }
 
@@ -16,7 +17,7 @@ struct StatisticsPanel: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 8) {
             Button(action: { expanded.toggle() }) {
-                Text("FPS")
+                Text(scene.bloom == nil ? "FPS" : "Info")
                     .font(.system(size: 13, weight: .bold, design: .monospaced))
                     .foregroundColor(expanded ? .black : .white)
                     .frame(width: 46, height: 44)
@@ -28,7 +29,11 @@ struct StatisticsPanel: View {
             .accessibilityLabel(Text(expanded ? "Hide statistics" : "Show statistics"))
             if expanded && !obscured {
                 VStack(alignment: .leading, spacing: 5) {
-                    if let reading {
+                    if let bloom = scene.bloom {
+                        Text("On demand").font(.system(size: 15, weight: .bold))
+                        if bloom.draws > 0 { Text("\(bloom.draws) draws") }
+                        if let resolution { Text("HDR  " + resolution) }
+                    } else if let reading {
                         Text("\(reading.fps) FPS")
                             .font(.system(size: 18, weight: .bold, design: .monospaced))
                         Text("Median  " + ms(reading.medianMS))
@@ -42,6 +47,14 @@ struct StatisticsPanel: View {
                 .padding(12)
                 .background(RoundedRectangle(cornerRadius: 16).fill(background))
                 .task(id: scene.demo) {
+                    if let bloom = scene.bloom {
+                        while !Task.isCancelled {
+                            resolution = bloom.resolution
+                            do { try await Task.sleep(nanoseconds: 1_000_000_000) }
+                            catch { return }
+                        }
+                        return
+                    }
                     let meter = FrameMeter()
                     scene.meter = meter
                     reading = nil

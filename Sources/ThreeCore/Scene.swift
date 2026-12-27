@@ -8,6 +8,7 @@ open class Object3D {
     public let id: UInt64
     public var name = ""
     public var visible = true
+    public var layers = Layers()
     public var renderOrder = 0
     public private(set) weak var parent: Object3D?
     public private(set) var children: [Object3D] = []

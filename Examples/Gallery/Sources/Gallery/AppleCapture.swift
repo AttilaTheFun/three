@@ -99,11 +99,12 @@ enum AppleCapture {
         try model?.prepare(renderer: renderer)
         let fox = demo == "fox" ? try await FoxDemo(page: nil) : nil
         let environment = demo == "environment" ? try await EnvironmentDemo(page: nil) : nil
+        let bloom = demo == "bloom" ? try await BloomDemo(page: nil) : nil
         let terrain = demo == "terrain" ? try TerrainDemo() : nil
         let attractors = try particleCount.map {
             try AttractorsDemo(device: queue.device, format: .rgba8Unorm, count: $0, packed: true)
         }
-        let prefix = model != nil || terrain != nil || attractors != nil || fox != nil || environment != nil ? demo : "cube"
+        let prefix = model != nil || terrain != nil || attractors != nil || fox != nil || environment != nil || bloom != nil ? demo : "cube"
         for time in [0, 1] {
             let target = try RenderTarget.offscreen(queue: queue, width: 512, height: 512)
             guard let command = queue.makeCommandBuffer(), let texture = target.pass.colorAttachments[0].texture else {
@@ -118,6 +119,9 @@ enum AppleCapture {
             } else if let environment {
                 try environment.update(time: Double(time), target: target, renderer: renderer)
                 try renderer.encode(environment.scene, camera: environment.camera, into: target, commandBuffer: command)
+            } else if let bloom {
+                if time == 1 { bloom.toggle(.zero) }
+                try bloom.encode(into: target, renderer: renderer, command: command)
             } else if let terrain {
                 // Exercise the nearest of four intersections in the second capture.
                 if time == 1 { terrain.pick([0.75, 0.6]) }

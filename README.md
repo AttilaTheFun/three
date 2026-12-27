@@ -22,6 +22,8 @@ Choose a scene from the menu in the upper left. For a direct launch, set `ISO_TH
 
 Compare [HDR environments](Fixtures/Environment/README.md) with `ISO_THREE_DEMO=environment`. Change the material and exposure to see how the knot reflects its surroundings.
 
+Switch to [Selective bloom](Fixtures/Bloom/README.md) with `ISO_THREE_DEMO=bloom` to try the glow and exposure controls on desktop browsers or native builds. Small browser windows show a compatibility notice.
+
 Set `ISO_THREE_DEMO=instances` to run [dynamic instancing](Fixtures/Instances/README.md) or `ISO_THREE_DEMO=lighting` for the orthographic transparency test.
 
 Set `ISO_THREE_DEMO=fox` for [Multiple animations](Fixtures/Fox/README.md). Watch three independently animated foxes or choose a clip to synchronize them.

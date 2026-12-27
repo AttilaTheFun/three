@@ -1,4 +1,64 @@
+extension ToneMapping {
+    var shaderMode: Float {
+        switch self {
+        case .none: 0
+        case .acesFilmic: 1
+        case .neutral: 2
+        }
+    }
+}
+
 extension Renderer {
+    nonisolated static let colorShader = """
+
+    float encodeChannel(float value) {
+        if (value <= 0.0031308) { return value * 12.92; }
+        return 1.055 * pow(value, 0.416666667) - 0.055;
+    }
+
+    float3 encodeColor(float3 color, float manual) {
+        if (manual > 0.5) {
+            return float3(encodeChannel(color.r), encodeChannel(color.g), encodeChannel(color.b));
+        }
+        return color;
+    }
+
+    float3 aces(float3 c) {
+        float3 v = float3(dot(c, float3(0.59719, 0.35458, 0.04823)),
+                          dot(c, float3(0.07600, 0.90834, 0.01566)),
+                          dot(c, float3(0.02840, 0.13383, 0.83777))) / 0.6;
+        float3 a = v * (v + float3(0.0245786)) - float3(0.000090537);
+        float3 b = v * (0.983729 * v + float3(0.4329510)) + float3(0.238081);
+        float3 fit = a / b;
+        float3 outRGB = float3(dot(fit, float3(1.60475, -0.53108, -0.07367)),
+                               dot(fit, float3(-0.10208, 1.10813, -0.00605)),
+                               dot(fit, float3(-0.00327, -0.07276, 1.07602)));
+        return clamp(outRGB, float3(0.0), float3(1.0));
+    }
+
+    // Khronos PBR Neutral, as used by three.js NeutralToneMapping.
+    float3 neutral(float3 color) {
+        float x = min(color.r, min(color.g, color.b));
+        float offset = 0.04;
+        if (x < 0.08) { offset = x - 6.25 * x * x; }
+        float3 shifted = color - float3(offset);
+        float peak = max(shifted.r, max(shifted.g, shifted.b));
+        if (peak < 0.76) { return shifted; }
+        float compressed = 1.0 - 0.0576 / (peak - 0.52);
+        float desaturate = 1.0 - 1.0 / (0.15 * (peak - compressed) + 1.0);
+        return mix(shifted * (compressed / peak), float3(compressed), desaturate);
+    }
+
+    float4 displayColor(float4 base, float4 settings) {
+        float3 color = base.rgb;
+        if (settings.x > 1.5) { color = neutral(color * settings.y); }
+        else if (settings.x > 0.5) { color = aces(color * settings.y); }
+        return float4(encodeColor(color, settings.z), mix(1.0, base.a, settings.w));
+    }
+
+    """
+
+
     private nonisolated static let sharedShader = """
     #include <metal_stdlib>
     using namespace metal;
@@ -19,6 +79,7 @@ extension Renderer {
         float4 color3;
         float4x4 model;
         float4 eye;
+        float4 outputSettings;
         float4 properties;
         float4 emission;
         float4x4 shadowClip;
@@ -46,36 +107,7 @@ extension Renderer {
         float3 view;
     };
 
-    float encodeChannel(float value) {
-        if (value <= 0.0031308) { return value * 12.92; }
-        return 1.055 * pow(value, 0.416666667) - 0.055;
-    }
-
-    float3 encodeColor(float3 color, float manual) {
-        if (manual > 0.5) {
-            return float3(encodeChannel(color.r), encodeChannel(color.g), encodeChannel(color.b));
-        }
-        return color;
-    }
-
-    float3 aces(float3 c) {
-        float3 v = float3(dot(c, float3(0.59719, 0.35458, 0.04823)),
-                          dot(c, float3(0.07600, 0.90834, 0.01566)),
-                          dot(c, float3(0.02840, 0.13383, 0.83777))) / 0.6;
-        float3 a = v * (v + float3(0.0245786)) - float3(0.000090537);
-        float3 b = v * (0.983729 * v + float3(0.4329510)) + float3(0.238081);
-        float3 fit = a / b;
-        float3 outRGB = float3(dot(fit, float3(1.60475, -0.53108, -0.07367)),
-                               dot(fit, float3(-0.10208, 1.10813, -0.00605)),
-                               dot(fit, float3(-0.00327, -0.07276, 1.07602)));
-        return clamp(outRGB, float3(0.0), float3(1.0));
-    }
-
-    float4 displayColor(float4 base, float4 options, float tone) {
-        float4 color = base;
-        if (tone >= 0.0) { color = float4(aces(color.rgb * tone), color.a); }
-        return float4(encodeColor(color.rgb, options.z), mix(1.0, color.a, options.w));
-    }
+    """ + colorShader + """
 
     float3 lambert(float3 n, float3 visibility, float3 ambient,
                    float3 toA, float3 colorA, float3 toB, float3 colorB, float3 toC, float3 colorC) {
@@ -133,7 +165,7 @@ extension Renderer {
                                    light > 1.5 ? amount : 1.0);
         float3 energy = lambert(n, visibility, draw.ambient.rgb, draw.lightDirection.xyz, draw.lightColor.rgb,
                                 draw.direction2.xyz, draw.color2.rgb, draw.direction3.xyz, draw.color3.rgb);
-        return displayColor(float4(color.rgb * energy * 0.318309886, color.a), draw.options, draw.eye.w);
+        return displayColor(float4(color.rgb * energy * 0.318309886, color.a), draw.outputSettings);
     }
 
     """
@@ -186,7 +218,7 @@ extension Renderer {
     fragment float4 basicFragment(BasicSurface input [[stage_in]], constant Draw &draw [[buffer(1)]],
                                   texture2d<float> image [[texture(0)]], sampler linearSampler [[sampler(0)]]) {
         float3 color = image.sample(linearSampler, input.uv).rgb * draw.tint.rgb;
-        return float4(encodeColor(color, draw.options.z), 1.0);
+        return float4(encodeColor(color, draw.outputSettings.z), 1.0);
     }
 
     // Map a world-space direction to a clamped texel in the 3 x 2 cube atlas.
@@ -272,7 +304,7 @@ extension Renderer {
                                         draw.color2.rgb, draw.direction3.xyz, draw.color3.rgb);
             color = float4(color.rgb * irradiance * 0.318309886, color.a);
         }
-        return displayColor(color, draw.options, draw.eye.w);
+        return displayColor(color, draw.outputSettings);
     }
     """
 }

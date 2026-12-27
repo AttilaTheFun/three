@@ -30,6 +30,7 @@ private let guides = [
 struct BrowserPage: View {
     let site: Address
     let width: CGFloat
+    let viewport: CGSize
     let ink, accent: Color
     @Environment(\.colorScheme) private var scheme
     @State private var reference: [Reference] = []
@@ -208,11 +209,17 @@ struct BrowserPage: View {
             }
             if example.id == "tokyo" {
                 TokyoPreview(site: site, side: side, visible: true, ink: ink, dark: scheme == .dark, compact: compact)
+            } else if example.id == "bloom" {
+                BloomPreview(viewport: viewport) {
+                    ExampleSurface(id: example.id, page: site.url("app/"))
+                }
+                .frame(width: side, height: side).cornerRadius(18)
             } else {
                 ExampleSurface(id: example.id, page: site.url("app/"))
                     .frame(width: side, height: side).cornerRadius(18)
             }
-            if compact && (example.id == "tokyo" || Example.usesInteractiveSurface(example.id)) {
+            if compact && example.id != "bloom" &&
+                (example.id == "tokyo" || Example.usesInteractiveSurface(example.id)) {
                 Text("Drag the center to orbit. Swipe along either edge to scroll.")
                     .font(.system(size: 14)).foregroundColor(ink.opacity(0.75))
             }
@@ -281,6 +288,8 @@ struct BrowserPage: View {
 }
 
 private struct ExampleSurface: View {
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
     let id: String
     let page: URL
     @Environment(\.scenePhase) private var phase
@@ -295,7 +304,7 @@ private struct ExampleSurface: View {
             else if let scene, scene.demo == id, phase == .active {
                 let surface = MetalView(maximumDisplayScale: 2) { frame in
                     do {
-                        try scene.draw(frame)
+                        try scene.draw(frame, compact: horizontal == .compact || vertical == .compact)
                         if !drewFrame { drewFrame = true }
                     } catch { failure = "Couldn’t draw this example." }
                 }.task {

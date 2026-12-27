@@ -21,3 +21,12 @@ for language: ShaderLanguage in [.wgsl, .glsl] {
         print("Translated \(entry) to \(language)")
     }
 }
+
+let bloom = try MSLTranslator(source: UnrealBloomPass.shader)
+for language: ShaderLanguage in [.wgsl, .glsl] {
+    for entry in ["bloomVertex", "bloomBright", "blur6", "blur10", "blur14", "blur18", "blur22",
+                  "bloomComposite", "bloomOutput"] {
+        _ = try bloom.translate(entryPoint: entry, to: language)
+        print("Translated \(entry) to \(language)")
+    }
+}

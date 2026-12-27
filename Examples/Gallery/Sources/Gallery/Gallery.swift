@@ -28,6 +28,7 @@ final class GalleryScene {
     private(set) var environmentDemo: EnvironmentDemo?
     private var lighting: LightingDemo?
     private(set) var fox: FoxDemo?
+    private(set) var bloom: BloomDemo?
     private var benchmarkFrame = 0
     private(set) var model: ModelDemo?
     private var loading = false
@@ -53,7 +54,7 @@ final class GalleryScene {
     var interactive: Bool { demo == "tokyo" && environment["ISO_THREE_TIME"] == nil }
     var showsControls: Bool { environment["ISO_THREE_POSTER"] != "1" }
     var showModel: Bool {
-        demo == "tokyo" || demo == "glb" || demo == "fox" || demo == "environment"
+        demo == "tokyo" || demo == "glb" || demo == "fox" || demo == "environment" || demo == "bloom"
     }
 
     func load(page: URL?, done: @escaping @MainActor () -> Void) {
@@ -64,7 +65,9 @@ final class GalleryScene {
         loading = true
         Task {
             do {
-                if demo == "fox" {
+                if demo == "bloom" {
+                    bloom = try await BloomDemo(page: page)
+                } else if demo == "fox" {
                     fox = try await FoxDemo(page: page, shadows: environment["ISO_THREE_SHADOWS"] != "0")
                     fox?.paused = showsPicker
                 } else if demo == "environment" {
@@ -116,7 +119,7 @@ final class GalleryScene {
     }
     #endif
 
-    func draw(_ frame: MetalViewFrame) throws {
+    func draw(_ frame: MetalViewFrame, compact: Bool = false) throws {
         if let loadError { throw loadError }
         if proofStarted { return }
         let target = try RenderTarget(frame: frame)
@@ -202,6 +205,10 @@ final class GalleryScene {
             #endif
             try probe.render(into: target)
         }
+        else if let bloom, let renderer {
+            guard try bloom.render(into: target, renderer: renderer, compact: compact,
+                                   continuous: environment["ISO_THREE_BENCHMARK"] == "1") else { return }
+        }
         else if let fox, let renderer {
             // For timing comparisons, sample the same poses on both engines
             // regardless of load time, display refresh rate or skipped frames.
@@ -238,7 +245,7 @@ final class GalleryScene {
         }
         else { return }
         // Particles draw once to a linear texture, then once to the display.
-        meter?.submit(at: ProcessInfo.processInfo.systemUptime, draws: renderer?.drawCount ?? 2,
+        meter?.submit(at: ProcessInfo.processInfo.systemUptime, draws: bloom?.draws ?? renderer?.drawCount ?? 2,
                       width: target.width, height: target.height)
     }
 }
@@ -263,6 +270,49 @@ struct Gallery: App {
     }
 }
 
+#if os(WASI)
+/// Guard both orientations before creating a MetalView. A landscape phone
+/// can have a regular horizontal size class in a browser.
+struct BloomPreview<Content: View>: View {
+    let viewport: CGSize
+    @ViewBuilder let content: () -> Content
+    @State private var ready = false
+
+    private var compact: Bool { min(viewport.width, viewport.height) < 500 }
+
+    var body: some View {
+        Group {
+            if compact { notice }
+            else if ready { content() }
+            else { ProgressView() }
+        }
+        .task(id: compact) {
+            ready = false
+            guard !compact else { return }
+            // Browser rotation can update width and height in different
+            // frames, briefly reporting a square, desktop-sized viewport.
+            do { try await Task.sleep(nanoseconds: 400_000_000) }
+            catch { return }
+            if !Task.isCancelled { ready = true }
+        }
+    }
+
+    private var notice: some View {
+        VStack(spacing: 12) {
+            Text("Open Selective Bloom on a desktop")
+                .font(.system(size: 18, weight: .semibold))
+            Text("The lower-resolution version still needs testing on phones. Choose another example to keep exploring.")
+                .font(.system(size: 15))
+        }
+        .multilineTextAlignment(.center)
+        .foregroundColor(.white)
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(red: 0.10, green: 0.10, blue: 0.14))
+    }
+}
+#endif
+
 struct GalleryView: View {
     @State private var page: URL?
     @State private var scene = GalleryScene()
@@ -280,9 +330,17 @@ struct GalleryView: View {
         #endif
     }
 
+    #if os(macOS)
+    private let compact = false
+    #else
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    private var compact: Bool { horizontal == .compact || vertical == .compact }
+    #endif
+
     private var surface: some View {
         MetalView() { frame in
-            do { try scene.draw(frame) }
+            do { try scene.draw(frame, compact: compact) }
             catch is CancellationError where Task.isCancelled { return }
             catch { failure = String(describing: error) }
         }
@@ -332,7 +390,31 @@ struct GalleryView: View {
         .padding(.bottom, 16)
     }
 
+    @ViewBuilder private var content: some View {
+        #if os(WASI)
+        if scene.demo == "bloom" {
+            GeometryReader { proxy in
+                BloomPreview(viewport: proxy.size) { gallery }
+            }
+        } else { gallery }
+        #else
+        gallery
+        #endif
+    }
+
     var body: some View {
+        content
+            .overlay(alignment: .topLeading) {
+                if scene.showsPicker { ExamplePicker(current: scene.demo, choose: select, expanded: $choosing) }
+            }
+            .onAppear { load(scene) }
+            .onOpenURL { url in
+                page = url
+                load(scene)
+            }
+    }
+
+    private var gallery: some View {
         ZStack(alignment: .bottom) {
             if let failure {
                 Text(failure).padding()
@@ -352,16 +434,8 @@ struct GalleryView: View {
                 surface
             }
         }
-        .overlay(alignment: .topLeading) {
-            if scene.showsPicker { ExamplePicker(current: scene.demo, choose: select, expanded: $choosing) }
-        }
         .overlay(alignment: .topTrailing) {
             if scene.showsPicker { StatisticsPanel(scene: scene, obscured: choosing) }
-        }
-        .onAppear { load(scene) }
-        .onOpenURL { url in
-            page = url
-            load(scene)
         }
     }
 }
