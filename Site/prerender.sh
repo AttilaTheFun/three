@@ -15,8 +15,9 @@ site=$2
 shift 2
 for page do
     "$node" "$renderer" "$site" "$page"
-    grep -q 'data-iso-prebuilt="phone"' "$site/$page"
-    grep -q 'data-iso-prebuilt="desktop"' "$site/$page"
+    # Isomer chooses the number and names of screens from the layout.
+    # WebCapture verifies which screen is actually visible at each width.
+    grep -Eq '<div data-iso-prebuilt="[^"]+"' "$site/$page"
 done
 
 # Profile every entry point together so that opening the Gallery from

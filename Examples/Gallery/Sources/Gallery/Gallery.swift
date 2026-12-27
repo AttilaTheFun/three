@@ -92,7 +92,16 @@ final class GalleryScene {
                     environmentDemo = try await EnvironmentDemo(page: page)
                     environmentDemo?.paused = showsPicker
                 } else {
-                    model = try await ModelDemo(page: page, tokyo: demo == "tokyo")
+                    // Website captures use the inline camera, without the gallery sky.
+                    // ISO_THREE_POSTER alone just hides controls for benchmarks.
+                    let matte = environment["ISO_THREE_MATTE"]
+                    let inline = demo == "tokyo" && !showsControls && (matte == "white" || matte == "black")
+                    let scene = try await ModelDemo(page: page, tokyo: demo == "tokyo", inline: inline)
+                    if inline {
+                        let level: Double = matte == "white" ? 1 : 0
+                        scene.backdrop = MTLClearColorMake(level, level, level, 1)
+                    }
+                    model = scene
                 }
             }
             catch { loadError = error }
