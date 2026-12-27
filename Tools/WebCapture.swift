@@ -89,26 +89,51 @@ func checkTram(_ first: String, _ second: String) throws {
     guard changed >= 3900 else { throw CaptureError.invalidResponse("Tram motion") }
 }
 
-// Let the renderer fill all three frame slots before observing a still pose.
-// Count allocations after both Reduce Motion and an explicit Pause.
+// FramePool reuses the most recently retired slot. Even many animation
+// callbacks can leave a slot cold. Delay delivery of WebGPU completions
+// until all three slots are in use, then check two more full rotations.
 func checkPausedBuffers(root: String) throws {
     let result = try request(root + "/execute/async", ["script": """
         const done = arguments[arguments.length - 1];
-        const original = GPUDevice.prototype.createBuffer;
+        const create = GPUDevice.prototype.createBuffer;
+        const submit = GPUQueue.prototype.submit;
+        const wait = GPUQueue.prototype.onSubmittedWorkDone;
+        const slots = 3;
+        let batch = Promise.withResolvers();
         let frames = 0, buffers = 0;
-        GPUDevice.prototype.createBuffer = function(...args) {
-            if (frames >= 6) buffers++;
-            return original.apply(this, args);
-        };
-        function sample() {
-            if (++frames < 12) return requestAnimationFrame(sample);
-            GPUDevice.prototype.createBuffer = original;
-            done(buffers);
+        function finish(result) {
+            clearTimeout(timer);
+            GPUDevice.prototype.createBuffer = create;
+            GPUQueue.prototype.submit = submit;
+            GPUQueue.prototype.onSubmittedWorkDone = wait;
+            batch.resolve();
+            done(result);
         }
-        requestAnimationFrame(sample);
+        const timer = setTimeout(() => finish("stalled after " + frames + " submissions"), 20000);
+        GPUDevice.prototype.createBuffer = function(...args) {
+            if (frames >= slots) buffers++;
+            return create.apply(this, args);
+        };
+        GPUQueue.prototype.onSubmittedWorkDone = function() {
+            const completion = wait.call(this);
+            // The last submission in a batch already has both peers in flight.
+            if (frames % slots === 0) return completion;
+            const gate = batch.promise;
+            return completion.then(() => gate);
+        };
+        GPUQueue.prototype.submit = function(...args) {
+            submit.apply(this, args);
+            if (++frames % slots !== 0) return;
+            if (frames === 3 * slots) return finish(buffers);
+            batch.resolve();
+            batch = Promise.withResolvers();
+        };
         """, "args": []])
-    guard let count = result as? Int, count == 0 else {
-        throw CaptureError.invalidResponse("Paused Tokyo created GPU buffers: \(result)")
+    guard let count = result as? Int else {
+        throw CaptureError.invalidResponse("Paused Tokyo buffer check: \(result)")
+    }
+    guard count == 0 else {
+        throw CaptureError.invalidResponse("Paused Tokyo created GPU buffers: \(count)")
     }
     print("Paused Tokyo reused its buffers")
 }
