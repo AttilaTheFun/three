@@ -273,6 +273,7 @@ struct GalleryView: View {
     private var surface: some View {
         MetalView() { frame in
             do { try scene.draw(frame) }
+            catch is CancellationError where Task.isCancelled { return }
             catch { failure = String(describing: error) }
         }
         .ignoresSafeArea()
