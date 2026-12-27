@@ -268,7 +268,10 @@ final class GalleryScene {
             guard try model.draw(time: time, target: target, renderer: renderer, interactive: interactive) else { return }
         }
         else if let instances, let renderer {
-            guard try instances.draw(time: time, target: target, renderer: renderer) else { return }
+            let fixed = environment["ISO_THREE_BENCHMARK"] == "1"
+            let sample = fixed ? Double(benchmarkFrame) / 60 : time
+            guard try instances.draw(time: sample, target: target, renderer: renderer) else { return }
+            if fixed { benchmarkFrame += 1 }
         }
         else if let attractors {
             attractors.paused = showsPicker && particlesPaused

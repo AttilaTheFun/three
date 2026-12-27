@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { pool } from './GalleryReport.mjs';
+
+const a = {demo: 'terrain', engine: 'Swift', format: 'bgra8unorm', count: 130050, profile: false,
+    warm: 2, samples: 3, drawCalls: [2], intervals: [10, 10, 10]};
+
+test('pool raw intervals, including a long frame, before calculating rates and ranks', () => {
+    const [swift, js] = pool([a, {...a, engine: 'three.js', format: 'rgba8unorm'},
+        {...a, intervals: [25, 25, 40]}]);
+    assert.equal(swift.submissionsPerSecond, 50);
+    assert.equal(swift.medianMs, 10);
+    assert.equal(swift.p95Ms, 40);
+    assert.equal(swift.over25ms, 1);
+    assert.equal(swift.gpuPasses, null);
+    assert.equal(js.frames, 3);
+    assert.equal(js.format, 'rgba8unorm');
+});
+
+test('profiled runs aggregate raw timings and peak memory independently', () => {
+    const p = {...a, profile: true, cpu: [1, 2, 3], gpu: {total: [4, 5, 6]}, memory: {peakBufferBytes: 40}};
+    const [swift] = pool([p, {...p, gpu: {total: [3, 3, 3]}, memory: {peakBufferBytes: 32}}]);
+    assert.deepEqual(swift.cpuCallback, {medianMs: 2, p95Ms: 3});
+    assert.deepEqual(swift.gpuPasses, {medianMs: 3, p95Ms: 6});
+    assert.equal(swift.peakBufferBytes, 40);
+    assert.equal(swift.wasmLinearBytes, null);
+});
+
+test('reject mixed configurations, image comparisons and incomplete measurements', () => {
+    for (const change of [{profile:true}, {count:3}, {batch:1}, {adapterInfo:{}}, {format:'rgba8unorm'},
+        {userAgent:'other'}, {galleryBuild:'new'}, {image:{}}, {intervals:[4]}, {cpu:[1,2,3]}, {intervals:[1,2,0]},
+        {intervals:[1,2,Infinity]}, {trianglesPerFrame:[100,100,100]}]) {
+        assert.throws(() => pool([a, {...a, ...change}]));
+    }
+});

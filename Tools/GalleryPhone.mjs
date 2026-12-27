@@ -1,19 +1,26 @@
 // Build a local, static test folder for a phone without Playwright or a CDP port.
 import { readdirSync, statSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { createHash } from 'node:crypto';
 
-export function writeBundle(path, site, {config, schedule, html, modules, installMetrics, summarize}) {
+export function writeBundle(path, site, {config, schedule, html, modules, installMetrics, summarize, compareFrame}) {
     const app = readFileSync(join(site, 'index.html'), 'utf8');
     mkdirSync(path);
     const write = (name, text) => writeFileSync(join(path, name), text);
-    for (const name of readdirSync(site, {recursive: true})) {
+    // Identify the app and runtime before injecting measurement code. The
+    // same build keeps its identity across workload and profile changes.
+    const hash = createHash('sha256').update(app).update('\0');
+    for (const name of readdirSync(site, {recursive: true}).sort()) {
         const file = join(site, name);
         if (statSync(file).isDirectory()) mkdirSync(join(path, 'swift', name), {recursive: true});
         else if (name !== 'index.html') {
             mkdirSync(dirname(join(path, 'swift', name)), {recursive: true});
-            write(join('swift', name), readFileSync(file));
+            const bytes = readFileSync(file);
+            hash.update(name).update('\0').update(String(bytes.length)).update('\0').update(bytes);
+            write(join('swift', name), bytes);
         }
     }
+    config = {...config, galleryBuild: hash.digest('hex')};
     for (const [name, data] of modules) {
         mkdirSync(dirname(join(path, name)), {recursive: true});
         write(name, data);
@@ -49,6 +56,8 @@ export function writeBundle(path, site, {config, schedule, html, modules, instal
 <pre id="status"></pre>
 <script type="module">
 const summarize = ${summarize};
+const compareFrame = ${compareFrame};
+let reference;
 const config = ${JSON.stringify(config)};
 const schedule = ${JSON.stringify(schedule)};
 const status = document.querySelector('#status');
@@ -77,6 +86,16 @@ try {
             await sleep(250);
         }
         const result = summarize(frame.contentWindow.benchResult, {...config, engine});
+        if (config.checkImage) {
+            const {png, metrics} = await compareFrame({engine, reference}, frame.contentWindow.benchImage);
+            reference ??= {engine, png};
+            result.image = metrics;
+            const link = document.createElement('a');
+            link.href = png;
+            link.download = config.demo + '-' + engine + '-' + (results.length + 1) + '.png';
+            link.textContent = link.download;
+            document.body.append(link, document.createElement('br'));
+        }
         results.push({...result, hostDpr: scale});
         status.textContent += result.fps.toFixed(2) + ' submissions/s\\n';
         frame.remove();

@@ -1,6 +1,6 @@
 // Installed before either app initializes WebGPU. Keep this function
 // self-contained so Playwright and the offline phone runner use identical probes.
-export function installMetrics({demo, shadows, count, samples, warm, profile}) {
+export function installMetrics({demo, shadows, count, samples, warm, profile, checkImage}) {
     const triangles = demo === 'terrain' || demo === 'environment', fox = demo === 'fox';
     const fail = message => { window.benchError ??= String(message); };
     if (!window.GPUQueue) return fail('WebGPU unavailable');
@@ -37,6 +37,7 @@ export function installMetrics({demo, shadows, count, samples, warm, profile}) {
         const info = this.info ?? {};
         adapterInfo = Object.fromEntries(['vendor', 'architecture', 'device', 'description', 'isFallbackAdapter']
             .map(key => [key, info[key] ?? null]));
+        device.lost.then(info => fail('GPU device lost: ' + info.message));
         device.addEventListener('uncapturederror', e => fail(e.error.message));
         return device;
     };
@@ -169,6 +170,11 @@ export function installMetrics({demo, shadows, count, samples, warm, profile}) {
                 batch = null;
                 pending = true;
             }
+        } else if (demo === 'instances') {
+            if (isIndexed && args[0] === 36 && args[1] === count) {
+                batch = null;
+                pending = true;
+            }
         } else if (isIndexed) {
             const quads = args[0] / 6 * (args[1] ?? 1);
             if (triangles ? args[0] === 3 * count : quads === count || quads === Math.ceil(count / 1024) * 1024) {
@@ -215,6 +221,15 @@ export function installMetrics({demo, shadows, count, samples, warm, profile}) {
                         measuredBuffersCreated: created, measuredBufferBytesCreated: allocated,
                         measuredQueueWriteBytes: written, wasmLinearBytes: memory?.buffer.byteLength ?? null,
                         jsHeapBytes: performance.memory?.usedJSHeapSize ?? null} : null};
+                // The canvas texture expires on return to the browser. Copy
+                // once, after the last timing and allocation samples.
+                if (checkImage) {
+                    const image = document.createElement('canvas');
+                    image.width = canvas.width;
+                    image.height = canvas.height;
+                    image.getContext('2d').drawImage(canvas, 0, 0);
+                    window.benchImage = image;
+                }
                 this.onSubmittedWorkDone().then(readTimings).then(gpu => {
                     window.benchResult = {...stats, gpu};
                 }).catch(fail);
@@ -226,7 +241,7 @@ export function installMetrics({demo, shadows, count, samples, warm, profile}) {
 }
 
 // Keep raw arrays in the JSON so runs can be pooled without averaging percentiles.
-export function summarize(stats, {engine, demo, shadows, count, warm, samples, profile, commit}) {
+export function summarize(stats, {engine, demo, shadows, count, warm, samples, profile, commit, galleryBuild}) {
     const {times, width, height, batch, draws, cpu, gpu, ...rest} = stats;
     const expectedBatch = demo !== 'attractors' ? null : engine === 'Swift' ? Math.min(count, 1024) : 1;
     if (width !== 800 || height !== 600 || batch !== expectedBatch || times.length !== samples + 1)
@@ -237,9 +252,50 @@ export function summarize(stats, {engine, demo, shadows, count, warm, samples, p
         const percentile = p => sorted[Math.ceil(p * values.length) - 1];
         return {medianMs: percentile(.5), p95Ms: percentile(.95)};
     };
-    return {engine, demo, shadows, count, batch, warm, samples, profile, commit,
+    return {engine, demo, shadows, count, batch, warm, samples, profile, commit, galleryBuild,
         width, height, ...rest, fps: 1000 * samples / (times.at(-1) - times[0]), ...describe(intervals),
         over25ms: intervals.filter(t => t > 25).length, drawCalls: [...new Set(draws)],
         cpuCallback: cpu && describe(cpu), gpuPasses: gpu && describe(gpu.total),
         intervals, cpu, gpu};
+}
+
+// Called inside the browser after the final submission. Pass only a PNG
+// between pages. Each engine gets its own fresh WebGPU and app state.
+export async function compareFrame({engine, reference}, image = window.benchImage) {
+    if (!image || image.width !== 800 || image.height !== 600) throw Error('Missing 800 × 600 benchmark image');
+    const {width, height} = image;
+    const pixels = image.getContext('2d').getImageData(0, 0, width, height).data;
+    let baseline = pixels;
+    if (reference) {
+        const saved = new Image();
+        saved.src = reference.png;
+        await saved.decode();
+        if (saved.naturalWidth !== width || saved.naturalHeight !== height) throw Error('Image dimensions differ');
+        const copy = document.createElement('canvas');
+        copy.width = width;
+        copy.height = height;
+        const context = copy.getContext('2d');
+        context.drawImage(saved, 0, 0);
+        baseline = context.getImageData(0, 0, width, height).data;
+    }
+    let total = 0, maximum = 0, changed = 0, over3 = 0, over10 = 0, over32 = 0, nonblack = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+        const dr = Math.abs(pixels[i] - baseline[i]);
+        const dg = Math.abs(pixels[i+1] - baseline[i+1]);
+        const db = Math.abs(pixels[i+2] - baseline[i+2]);
+        const delta = Math.max(dr, dg, db);
+        total += dr + dg + db;
+        maximum = Math.max(maximum, delta);
+        if (delta) changed++;
+        if (delta > 3) over3++;
+        if (delta > 10) over10++;
+        if (delta > 32) over32++;
+        if (Math.max(pixels[i], pixels[i+1], pixels[i+2]) > 10) nonblack++;
+    }
+    if (!nonblack) throw Error('Empty benchmark image');
+    return {
+        png: image.toDataURL(),
+        metrics: {reference: reference?.engine ?? engine, nonblack, changed, over3, over10, over32,
+            maximum, meanAbsoluteRGB: total / (width * height * 3)}
+    };
 }
