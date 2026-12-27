@@ -104,8 +104,8 @@ Reuse a renderer on one device. Import `ThreeIsomer` to construct `try RenderTar
 | Cameras | Perspective with vertical FOV in degrees, orthographic, automatic projection updates |
 | Geometry | Indexed triangles, box or typed vertices, explicit 40-byte GPU layout |
 | Materials | Textured basic and Lambert diffuse, alpha masking, object-level back-to-front blending |
-| Lighting | Lambert shading with ambient and up to three directional lights, linear RGB |
-| Standard materials | Prefiltered environment, scalar roughness and metalness, emissive and occlusion maps, optional ACES filmic tone mapping. No direct lights or normal maps for this material |
+| Lighting | Ambient light plus up to three directional or point lights in total, in linear RGB. Lambert and standard materials share this limit |
+| Standard materials | Prefiltered environment, scalar roughness and metalness, emissive and occlusion maps, optional ACES filmic tone mapping. Direct lighting uses a GGX specular lobe. Normal maps are unsupported |
 | Animation | One glTF clip at a time, linear translation and scale, spherical quaternion interpolation, CPU skinning with four weights per vertex |
 | Instances | Indexed batches with per-instance color, transforms and picking |
 | Picking | Raycaster from normalized screen coordinates, optional recursive traversal |

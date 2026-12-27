@@ -115,8 +115,8 @@ public class Material: Asset {
 /// Draws a color or texture independently of scene lighting. Use MeshBasicMaterial(map: texture)
 /// to show an image or supply a color to tint it.
 public final class MeshBasicMaterial: Material {}
-/// A matte surface lit by ambient and directional lights. Try MeshLambertMaterial(color: [1,
-/// 0.5, 0]) on a box and add a DirectionalLight to the scene.
+/// A matte surface lit by ambient, directional and point lights. Try
+/// MeshLambertMaterial(color: [1, 0.5, 0]) on a box and add a DirectionalLight.
 public final class MeshLambertMaterial: Material {}
 
 /// A scene node that draws a geometry with a material. Create a visible cube with Mesh(geometry:
@@ -136,7 +136,7 @@ public class Mesh: Object3D {
     }
 }
 
-/// Metallic-roughness materials lit by a prefiltered environment.
+/// A metallic-roughness surface lit by direct lights, ambient light or a prefiltered environment.
 public final class MeshStandardMaterial: Material {
     public var metalness: Float = 0 { didSet { changed() } }
     public var roughness: Float = 1 { didSet { changed() } }
