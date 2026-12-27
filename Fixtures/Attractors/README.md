@@ -2,9 +2,11 @@
 
 Open the gallery with `?ISO_THREE_DEMO=attractors` or use the same environment variable on Apple. Drag to orbit, pinch to zoom, adjust spin with − and +, pause or reset. `ISO_THREE_COUNT` accepts 1 through 262144. The default is 262144.
 
+Select **Spin** to expand the particle settings. The attractor and particle masses are powers of ten. The speed cap can stop movement and damping removes a fraction of velocity on each step. Volume controls the side length of the wrapping box, limited to at least 0.1 to keep wrapping defined. Size is in thousandths of one scene unit. Reset restores the fixed seed and original parameters without resuming a paused simulation.
+
 The [Swift demo](../../Examples/Gallery/Sources/Gallery/AttractorsDemo.swift) uses Three's perspective camera and render target. Gallery owns the Metal pipelines. Two private buffers hold position with mass and velocity, 8 MiB total at full count. A kernel initializes them from fixed offsets using the [three.js hash](https://github.com/mrdoob/three.js/blob/ef8cc6431ec0caea30aa9326dcf5d55d83f77391/src/nodes/math/Hash.js). A second kernel applies gravity and spin from three attractors, caps speed, damps velocity and wraps positions. Each submitted simulation step advances 1/60 second, as in the [pinned TSL example](https://github.com/mrdoob/three.js/blob/ef8cc6431ec0caea30aa9326dcf5d55d83f77391/examples/webgpu_tsl_compute_attractors_particles.html). Playback speed therefore depends on submission rate.
 
-One indexed draw reads the buffers directly. Each instance covers up to 1024 camera-facing quads. Set `ISO_THREE_BATCH=1` to measure a single quad per instance. Both modes use identical kernels. Both engines add the particles in a linear, single-sample RGBA16F texture, then draw a full-screen triangle to convert the result to sRGB. This preserves the brightness of overlapping particles. The gallery leaves out the inspector, helper rings, individual attractor transforms and other material controls.
+One indexed draw reads the buffers directly. Each instance covers up to 1024 camera-facing quads. Set `ISO_THREE_BATCH=1` to measure a single quad per instance. Both modes use identical kernels. Both engines add the particles in a linear, single-sample RGBA16F texture, then draw a full-screen triangle to convert the result to sRGB. This preserves the brightness of overlapping particles. The gallery leaves out the inspector, helper rings, individual attractor transforms and color pickers.
 
 ## Measure steady-state WebGPU performance
 

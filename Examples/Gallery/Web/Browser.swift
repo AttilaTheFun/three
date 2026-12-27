@@ -211,12 +211,11 @@ struct BrowserPage: View {
                 TokyoPreview(site: site, side: side, visible: true, ink: ink, dark: scheme == .dark, compact: compact)
             } else if example.id == "bloom" {
                 BloomPreview(viewport: viewport) {
-                    ExampleSurface(id: example.id, page: site.url("app/"))
+                    ExampleSurface(id: example.id, page: site.url("app/"), side: side)
                 }
                 .frame(width: side, height: side).cornerRadius(18)
             } else {
-                ExampleSurface(id: example.id, page: site.url("app/"))
-                    .frame(width: side, height: side).cornerRadius(18)
+                ExampleSurface(id: example.id, page: site.url("app/"), side: side)
             }
             if compact && example.id != "bloom" &&
                 (example.id == "tokyo" || Example.usesInteractiveSurface(example.id)) {
@@ -292,13 +291,15 @@ private struct ExampleSurface: View {
     @Environment(\.verticalSizeClass) private var vertical
     let id: String
     let page: URL
+    let side: CGFloat
+    private var separateControls: Bool { side < 440 && Example.usesInteractiveSurface(id) }
     @Environment(\.scenePhase) private var phase
     @State private var scene: GalleryScene?
     @State private var failure: String?
     @State private var drewFrame = false
     @State private var waiting = false
 
-    var body: some View {
+    private var preview: some View {
         ZStack {
             if let failure { Text(failure) }
             else if let scene, scene.demo == id, phase == .active {
@@ -324,6 +325,20 @@ private struct ExampleSurface: View {
                 StatisticsPanel(scene: scene)
             }
         }
+    }
+
+    var body: some View {
+        // Keep one set of controls alive across phone rotations. Moving
+        // the buttons into a different branch would reset their @State.
+        ZStack(alignment: .top) {
+            preview.frame(width: side, height: side).cornerRadius(18)
+            if Example.usesInteractiveSurface(id), let scene, scene.demo == id, scene.showsPicker, phase == .active {
+                DemoControls(scene: scene, narrow: side < 310)
+                    .frame(minHeight: separateControls ? nil : side, alignment: .bottom)
+                    .padding(.top, separateControls ? side + 12 : 0)
+            }
+        }
+        .frame(width: side)
         .task(id: id) {
             let next = GalleryScene(demo: id)
             failure = nil

@@ -10,7 +10,7 @@ private extension View {
                 set(Float(number))
             }), in: min...max)
             .accessibilityLabel(Text(name))
-            .frame(width: 126, height: 36)
+            .frame(width: 106, height: 36)
             Text(String((value.wrappedValue * 100).rounded() / 100))
                 .font(.system(size: 12, design: .monospaced))
                 .frame(width: 40, alignment: .trailing)

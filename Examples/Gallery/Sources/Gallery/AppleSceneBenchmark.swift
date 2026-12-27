@@ -83,6 +83,12 @@ extension AppleCapture {
                 let ok = try bloom.render(into: target, renderer: renderer, compact: false, continuous: true)
                 return try submitted(ok, draws: bloom.draws)
             }
+        case "marching":
+            let surface = try await MarchingDemo(page: nil)
+            return Workload(count: Int(surface.settings.balls)) { time in
+                try surface.update(time: time, fixed: true, target: target, renderer: renderer)
+                return try submitted(renderer.render(surface.scene, camera: surface.camera, into: target))
+            }
         case "scatter":
             let flowers = try await ScatterDemo(page: nil)
             if let count = settings.count { flowers.count = count }

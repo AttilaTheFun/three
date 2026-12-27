@@ -139,7 +139,8 @@ export function installMetrics({demo, shadows, count, samples, warm, profile}) {
         steps++;
         return dispatch.apply(this, args);
     };
-    let poses = 0, flowerParts = 0;
+    let poses = 0, flowerParts = 0, surfaceTriangles = 0;
+    const trianglesPerFrame = [];
     function observe(args, isIndexed) {
         calls++;
         // The original glTF uses 576 unindexed triangles. Three materializes
@@ -150,6 +151,14 @@ export function installMetrics({demo, shadows, count, samples, warm, profile}) {
             if (poses === count * (shadows ? 2 : 1)) {
                 batch = null;
                 pending = true;
+            }
+        } else if (demo === 'marching') {
+            // Both extractors share edge vertices. Exclude the cube-map
+            // prefilter and display passes and record the changing draw range.
+            if (isIndexed && args[0] >= 3000 && args[0] % 3 === 0) {
+                surfaceTriangles = args[0] / 3;
+                pending = true;
+                batch = null;
             }
         } else if (demo === 'scatter') {
             // Include all three meshes, independent of their draw order.
@@ -193,10 +202,13 @@ export function installMetrics({demo, shadows, count, samples, warm, profile}) {
             } else {
                 if (steps !== (demo === 'attractors' ? 1 : 0)) fail('Compute dispatches per frame: ' + steps);
                 draws.push(calls);
+                if (demo === 'marching') trianglesPerFrame.push(surfaceTriangles);
                 if (callbackStart !== undefined) cpu.push(now - callbackStart);
             }
             if (frames === warm + samples) {
-                const stats = {times, batch, draws, adapterInfo, format, width: canvas.width, height: canvas.height,
+                const stats = {times, batch, draws, adapterInfo,
+                    trianglesPerFrame: demo === 'marching' ? trianglesPerFrame : undefined,
+                    format, width: canvas.width, height: canvas.height,
                     dpr: devicePixelRatio, userAgent: navigator.userAgent,
                     cpu: cpu.length === samples ? cpu : null,
                     memory: profile ? {bufferBytes, peakBufferBytes,

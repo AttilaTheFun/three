@@ -6,23 +6,24 @@ import { execFileSync } from 'node:child_process';
 
 const [url, size = '8192', frames = '60', warmup = '15'] = process.argv.slice(2);
 const terrain = size === 'terrain', fox = size === 'fox', environment = size === 'environment';
-const scatter = size === 'scatter';
-const demo = terrain || fox || environment || scatter ? size : 'attractors';
+const scatter = size === 'scatter', marching = size === 'marching';
+const demo = terrain || fox || environment || scatter || marching ? size : 'attractors';
 const shadows = fox && process.env.SHADOWS !== '0';
-const count = terrain ? 130050 : fox ? 3 : environment ? 6000 : scatter ? 2000 : Number(size);
+const count = terrain ? 130050 : fox ? 3 : environment ? 6000 : scatter ? 2000 : marching ? 10 : Number(size);
 const samples = Number(frames), warm = Number(warmup);
 if (!url || ![count, samples, warm].every(n => Number.isSafeInteger(n) && n > 0) || count > 262144)
-    throw Error('Usage: node Tools/GalleryBench.mjs URL [terrain, fox, environment, scatter or particles 1..262144] [samples] [warmup]');
+    throw Error('Usage: node Tools/GalleryBench.mjs URL [terrain, fox, environment, scatter, marching or particles 1..262144] [samples] [warmup]');
 const { commit } = JSON.parse(readFileSync('Compatibility/upstream.json'));
-function upstream(path) {
+function upstream(path, encoding = 'utf8') {
     return execFileSync('curl', ['-fsSL', '--retry', '2',
         'https://raw.githubusercontent.com/mrdoob/three.js/' + commit + '/' + path],
-        {encoding: 'utf8', maxBuffer: 8 << 20});
+        {encoding, maxBuffer: 8 << 20});
 }
 
 // Keep the actual TSL init, compute and draw. Remove debug helpers, inspector
 // and camera input from the timed reference. Use the same fixed camera and seeds.
-const source = fox || environment ? null : upstream(scatter ? 'examples/webgl_instancing_scatter.html'
+const source = fox || environment ? null : upstream(marching ? 'examples/webgl_marchingcubes.html'
+                                : scatter ? 'examples/webgl_instancing_scatter.html'
                                 : terrain ? 'examples/webgl_geometry_terrain_raycast.html'
                                 : 'examples/webgpu_tsl_compute_attractors_particles.html');
 function section(start, end) {
@@ -80,6 +81,29 @@ renderer.setAnimationLoop(() => renderer.render(scene,camera));`;
 
 // Preserve the original sample, lifecycle and transform updates. Replace the
 // wall clock with the frame counter and share the seeded sequence with Swift.
+// Use the original scalar field and material on a deterministic 60 Hz clock.
+// The camera looks at the origin as it does after OrbitControls initializes.
+function marchingScene() {
+    return `
+import { MarchingCubes } from './MarchingCubes.js';
+let camera, light, pointLight, ambientLight;
+${section('camera = new THREE.PerspectiveCamera', '// MATERIALS').replace('scene = new THREE.Scene();', '')}
+camera.lookAt(0,0,0);
+const current_material = 'shiny';
+const faces = ['px','nx','py','ny','pz','nz'].map(side => 'castle/' + side + '.jpg');
+const reflectionCube = await new THREE.CubeTextureLoader().loadAsync(faces);
+const material = new THREE.MeshStandardMaterial({color: 0x9c0000, envMap: reflectionCube, roughness: 0.1, metalness: 1});
+const effect = new MarchingCubes(48, material, false, false, 100000);
+effect.scale.setScalar(700);
+scene.add(effect);
+${section('const rainbow', 'function animate')}
+let frame = 0;
+renderer.setAnimationLoop(() => {
+    updateCubes(effect, frame++ / 120, ${count}, true, false, false);
+    renderer.render(scene, camera);
+});`;
+}
+
 function scatterScene() {
     const code = `import { MeshSurfaceSampler } from './math/MeshSurfaceSampler.js';
 import { GLTFLoader } from './loaders/GLTFLoader.js';
@@ -115,9 +139,16 @@ renderer.setClearColor('#000000');
 document.body.appendChild(renderer.domElement);
 await renderer.init();
 if (!renderer.backend.isWebGPUBackend) throw Error('Expected WebGPU');
-${terrain ? terrainScene() : fox ? foxScene() : environment ? environmentScene() : scatter ? scatterScene() : particleScene()}
+${terrain ? terrainScene() : fox ? foxScene() : environment ? environmentScene() : scatter ? scatterScene() : marching ? marchingScene() : particleScene()}
 </script>`;
 const modules = new Map();
+if (marching) {
+    modules.set('MarchingCubes.js', upstream('examples/jsm/objects/MarchingCubes.js'));
+    for (const side of ['px','nx','py','ny','pz','nz']) {
+        const name = side + '.jpg';
+        modules.set('castle/' + name, upstream('examples/textures/cube/SwedishRoyalCastle/' + name, 'buffer'));
+    }
+}
 if (scatter) modules.set('math/MeshSurfaceSampler.js', upstream('examples/jsm/math/MeshSurfaceSampler.js'));
 if (fox || scatter) {
     const name = fox ? 'Fox.glb' : 'Flower.glb';
@@ -171,6 +202,7 @@ async function runDesktop() {
                     if (!name) return route.fulfill({contentType: 'text/html', body: html});
                     if (!modules.has(name)) return route.abort();
                     const contentType = name.endsWith('.glb') ? 'model/gltf-binary'
+                        : name.endsWith('.jpg') ? 'image/jpeg'
                         : name.endsWith('.hdr') ? 'application/octet-stream' : 'text/javascript';
                     return route.fulfill({contentType, body: modules.get(name)});
                 });

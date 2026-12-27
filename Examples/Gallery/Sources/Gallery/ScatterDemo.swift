@@ -46,16 +46,16 @@ import Three
         }
         stems = try part("Stem")
         blossoms = try part("Blossom")
-        let palette = [0xF20587, 0xF2D479, 0xF2C879, 0xF2B077, 0xF24405].map(Self.linear)
+        let palette = [0xF20587, 0xF2D479, 0xF2C879, 0xF2B077, 0xF24405].map(galleryColor)
         for index in 0..<Self.capacity {
             try blossoms.setColorAt(index, palette[Int(random.next() * Double(palette.count))])
         }
 
         let knot = try TorusKnotGeometry(radius: 10, tube: 3, tubularSegments: 100, radialSegments: 16)
-        let surface = Mesh(geometry: knot, material: MeshLambertMaterial(color: Self.linear(0xfff784)))
+        let surface = Mesh(geometry: knot, material: MeshLambertMaterial(color: galleryColor(0xfff784)))
         area = try MeshSurfaceSampler(surface)
         byUV = try MeshSurfaceSampler(surface, weightAttribute: .uv)
-        let light = PointLight(color: Self.linear(0xaa8899), intensity: 2.5, decay: 0)
+        let light = PointLight(color: galleryColor(0xaa8899), intensity: 2.5, decay: 0)
         light.position = [50, -25, 75]
         scene.add(light)
         scene.add(AmbientLight(intensity: 3))
@@ -63,14 +63,6 @@ import Three
         scene.add(blossoms)
         scene.add(surface)
         resample(weighted: false)
-    }
-
-    private static func linear(_ rgb: Int) -> Vector3 {
-        func channel(_ shift: Int) -> Float {
-            let v = Float((rgb >> shift) & 255) / 255
-            return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
-        }
-        return [channel(16), channel(8), channel(0)]
     }
 
     func resample(weighted: Bool) {

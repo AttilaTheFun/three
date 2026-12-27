@@ -23,3 +23,9 @@ The studio and test room use prefiltered lighting generated from [RoomEnvironmen
 # Flower
 
 [Flower](https://github.com/mrdoob/three.js/tree/ef8cc6431ec0caea30aa9326dcf5d55d83f77391/examples/models/gltf/Flower) comes from [Kenney’s Nature Pack](https://www.kenney.nl/assets/nature-pack), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Don McCurdy separated the blossom and stem meshes and adjusted their colors. The gallery loads the unmodified GLB from three.js r188 and varies the blossom colors per instance.
+
+# Marching cubes
+
+[Swedish royal castle](https://www.humus.name/index.php?page=Textures&start=120) by Emil Persson (Humus), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The six faces from three.js r188 were reprojected and prefiltered into a 256-pixel-per-face lighting atlas. See [the conversion instructions](https://github.com/AttilaTheFun/three/blob/main/Compatibility/Reference/README.md).
+
+The triangle table by Cory Gene Bloyd comes via [Paul Bourke](https://paulbourke.net/geometry/polygonise/) and the [three.js MarchingCubes addon](https://github.com/mrdoob/three.js/blob/ef8cc6431ec0caea30aa9326dcf5d55d83f77391/examples/jsm/objects/MarchingCubes.js). The three.js MIT license is included in Notices.txt.

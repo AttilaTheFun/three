@@ -143,6 +143,7 @@ public typealias Ray = ThreeCore.Ray
 public typealias Raycaster = ThreeCore.Raycaster
 public typealias Intersection = ThreeCore.Intersection
 public typealias InstancedMesh = ThreeCore.InstancedMesh
+public typealias MarchingCubes = ThreeCore.MarchingCubes
 public typealias MeshSurfaceSampler = ThreeCore.MeshSurfaceSampler
 public typealias DecodedImage = ThreeCore.DecodedImage
 public typealias GLTF = ThreeCore.GLTF
