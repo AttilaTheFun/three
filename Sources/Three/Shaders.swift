@@ -32,13 +32,18 @@ extension Renderer {
         float3 view;
     };
 
-    vertex Surface meshVertex(uint id [[vertex_id]], uint instance [[instance_id]],
+    struct MeshVertex {
+        float3 position [[attribute(0)]];
+        float3 normal [[attribute(1)]];
+        float2 uv [[attribute(2)]];
+        float2 uv1 [[attribute(3)]];
+    };
+
+    vertex Surface meshVertex(MeshVertex input [[stage_in]], uint instance [[instance_id]],
                               const device float4 *records [[buffer(2)]],
-                              const device float *vertices [[buffer(0)]],
                               constant Draw &draw [[buffer(1)]]) {
-        uint i = id * 10u;
-        float3 p = float3(vertices[i], vertices[i+1u], vertices[i+2u]);
-        float v = vertices[i+7u];
+        float3 p = input.position;
+        float v = input.uv.y;
         Surface result;
         uint start = instance * 5u;
         float4 axisX = records[start];
@@ -47,11 +52,11 @@ extension Renderer {
         float4 local = axisX * p.x + axisY * p.y + axisZ * p.z + records[start+3u];
         float4 world = draw.model * local;
         result.view = draw.eye.xyz - world.xyz;
-        result.uv1 = float2(vertices[i+8u], vertices[i+9u]);
+        result.uv1 = input.uv1;
         result.position = draw.clip * local;
         result.color = records[start+4u];
-        result.uv = float2(vertices[i+6u], mix(v, 1.0 - v, draw.options.x));
-        float3 n = float3(vertices[i+3u], vertices[i+4u], vertices[i+5u]);
+        result.uv = float2(input.uv.x, mix(v, 1.0 - v, draw.options.x));
+        float3 n = input.normal;
         float3 nx = cross(axisY.xyz, axisZ.xyz);
         float3 ny = cross(axisZ.xyz, axisX.xyz);
         float3 nz = cross(axisX.xyz, axisY.xyz);
@@ -72,14 +77,11 @@ extension Renderer {
         float2 uv;
     };
 
-    vertex BasicSurface basicVertex(uint id [[vertex_id]],
-                                     const device float *vertices [[buffer(0)]],
-                                     constant Draw &draw [[buffer(1)]]) {
-        uint i = id * 10u;
+    vertex BasicSurface basicVertex(MeshVertex input [[stage_in]], constant Draw &draw [[buffer(1)]]) {
         BasicSurface result;
-        result.position = draw.clip * float4(vertices[i], vertices[i+1u], vertices[i+2u], 1.0);
-        float v = vertices[i+7u];
-        result.uv = float2(vertices[i+6u], mix(v, 1.0 - v, draw.options.x));
+        result.position = draw.clip * float4(input.position, 1.0);
+        float v = input.uv.y;
+        result.uv = float2(input.uv.x, mix(v, 1.0 - v, draw.options.x));
         return result;
     }
 
