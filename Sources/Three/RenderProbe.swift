@@ -16,6 +16,11 @@ public final class RenderProbe {
         self.format = format
         let library = try device.makeLibrary(source: Self.shader, options: nil)
         let descriptor = MTLRenderPipelineDescriptor()
+        let layout = MTLVertexDescriptor()
+        layout.attributes[0].format = .float2
+        layout.attributes[0].bufferIndex = 0
+        layout.layouts[0].stride = MemoryLayout<SIMD2<Float>>.stride
+        descriptor.vertexDescriptor = layout
         descriptor.vertexFunction = library.makeFunction(name: "probeVertex")
         descriptor.fragmentFunction = library.makeFunction(name: "probeFragment")
         descriptor.colorAttachments[0].pixelFormat = format
@@ -86,12 +91,15 @@ public final class RenderProbe {
         float4 color;
     };
 
-    vertex ProbeVertex probeVertex(uint id [[vertex_id]], uint instance [[instance_id]],
-                                   const device float2 *vertices [[buffer(0)]]) {
+    struct ProbeInput {
+        float2 position [[attribute(0)]];
+    };
+
+    vertex ProbeVertex probeVertex(ProbeInput input [[stage_in]], uint instance [[instance_id]]) {
         ProbeVertex output;
         float i = float(instance);
         float2 offset = float2(i * 0.4 - 0.2, 0.0);
-        output.position = float4(vertices[id] + offset, 0.25 + 0.5 * i, 1.0);
+        output.position = float4(input.position + offset, 0.25 + 0.5 * i, 1.0);
         output.color = float4(1.0 - i, i, 0.0, 1.0);
         return output;
     }

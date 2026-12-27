@@ -372,10 +372,24 @@ public final class Renderer {
         samplers[key] = state
     }
 
+    // GeometryData packs float3 into 12 bytes. Describe that storage directly
+    // so Metal and the browser use the same fixed-function vertex fetch.
+    private static func vertexDescriptor() -> MTLVertexDescriptor {
+        let descriptor = MTLVertexDescriptor()
+        descriptor.layouts[0].stride = GeometryData.stride
+        for (i, attribute) in GeometryData.attributes.enumerated() {
+            descriptor.attributes[i].bufferIndex = 0
+            descriptor.attributes[i].offset = attribute.offset
+            descriptor.attributes[i].format = attribute.format == .float3 ? .float3 : .float2
+        }
+        return descriptor
+    }
+
     private func preparePipeline(_ key: PipelineKey, write: Bool) throws {
         if pipelines[key] == nil {
             let descriptor = MTLRenderPipelineDescriptor()
             descriptor.rasterSampleCount = key.samples
+            descriptor.vertexDescriptor = Self.vertexDescriptor()
             descriptor.vertexFunction = library.makeFunction(name: key.basic ? "basicVertex" : "meshVertex")
             descriptor.fragmentFunction = library.makeFunction(name: key.basic ? "basicFragment" : "meshFragment")
             descriptor.depthAttachmentPixelFormat = .depth32Float
