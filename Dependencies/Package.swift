@@ -7,6 +7,6 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/AttilaTheFun/shireworks_kit.git", exact: "0.5.3"),
         .package(url: "https://github.com/AttilaTheFun/isomer.git",
-                 exact: "0.83.1"),
+                 exact: "0.85.1"),
     ]
 )

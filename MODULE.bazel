@@ -1,10 +1,10 @@
-module(name = "three", version = "0.4.0")
+module(name = "three", version = "0.5.0")
 
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "rules_apple", version = "5.3.1.applecross.7", repo_name = "build_bazel_rules_apple")
 bazel_dep(name = "apple_support", version = "2.13.0")
 bazel_dep(name = "rules_cc", version = "0.2.18")
-bazel_dep(name = "isomer", version = "0.83.1")
+bazel_dep(name = "isomer", version = "0.85.1")
 bazel_dep(name = "rules_swift", version = "4.4.0.isomer.6")
 bazel_dep(name = "rules_shell", version = "0.8.0", dev_dependency = True)
 

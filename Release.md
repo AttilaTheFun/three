@@ -1,14 +1,10 @@
-The [Three homepage](https://attilathefun.github.io/three/) now opens with a still of Littlest Tokyo from the same camera as the live scene. The tram starts from that pose when the first frame is ready. With Reduce Motion enabled, choose **Play** to start it.
+[Documentation](https://attilathefun.github.io/three/documentation/) and [Examples](https://attilathefun.github.io/three/examples/) now respond to taps in Safari. Previously, a page could look ready while the sidebar stayed unresponsive.
 
-## A steadier first view
-
-The homepage, [Quick Start](https://attilathefun.github.io/three/quick-start/), [Documentation](https://attilathefun.github.io/three/documentation/) and [Examples](https://attilathefun.github.io/three/examples/) now use responsive HTML generated from Swift by Isomer 0.83.1. The page follows the width of the window while Swift loads, including widths between tablet and desktop layouts.
-
-The transparent poster works in light and dark mode. If WebGPU is unavailable, the still remains visible and you can continue reading the guides and browsing the source examples.
+On a narrow screen, choose **Browse +** to open the menu. On a wide screen, use the sidebar directly. You can open a guide or example while Swift is still loading. Search, symbol details and interactive graphics become available when the app starts. Existing links to symbols still work.
 
 ## For developers
 
-The [startup measurement guide](https://github.com/AttilaTheFun/three/blob/main/Tools/SiteStartup.md) explains how to trace a cold visit and a repeat visit through deferred Wasm downloads, rendering and the first interaction. Gallery benchmarks can also measure the browser’s idle animation rate to interpret frame intervals on high-refresh displays.
+Three now lets a Bazel project that depends on it select its own Swift toolchain and optional Wasm SDK. The Gallery uses Isomer 0.85.1.
 
 ## Installation and credits
 
