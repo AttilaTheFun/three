@@ -24,6 +24,9 @@ jobs:
         run: cmp Package.resolved Dependencies/Package.resolved
       - run: swift test
       - run: bazel build //:ThreeCore
+      - name: Build ThreeCore from a separate Bazel module
+        working-directory: Tests/BazelConsumer
+        run: bazel --batch build @three//:ThreeCore
       - name: Translate MSL and compile the Wasm gallery
         run: |
           bazel run //:ShaderChecks

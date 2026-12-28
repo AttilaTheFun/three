@@ -1,0 +1,5 @@
+# A separate root exercises the dependency graph seen by users of Three.
+module(name = "three_consumer")
+
+bazel_dep(name = "three")
+local_path_override(module_name = "three", path = "../..")

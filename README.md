@@ -123,6 +123,7 @@ Intersecting transparent objects can sort incorrectly because the renderer sorts
 ## Verify
 
 - Run `swift test` on Linux for the portable tests or on macOS with Metal for both CPU and GPU checks.
+- Run `(cd Tests/BazelConsumer && bazel --batch build @three//:ThreeCore)` to build the checkout as a dependency of a separate Bazel module.
 - Run `bazel run //:ShaderChecks` on Linux to translate both sets of MSL entry points.
 - Run `bazel build //Examples/Gallery:web` and then `swift Tools/WebCapture.swift bazel-bin/Examples/Gallery/web bazel-bin/Examples/Gallery/web_site /tmp/probe.png` in Nimbus CI. This checks the probe, lighting, transparency, picking, instancing, GLB, playback, orbit and resize. It compares the cube and Tokyo at 0 and 1 second with the [WebGL fixtures](Compatibility/Reference/README.md).
 - For native fixed-time images, set `ISO_THREE_CAPTURE` to an absolute directory on macOS or `Documents` on the iOS simulator. Use `ISO_THREE_BENCHMARK=1` with the macOS capture to measure instancing.
