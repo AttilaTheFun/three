@@ -163,7 +163,7 @@ private struct SitePage: View {
                 link("Three.js", "https://threejs.org/", size: 13)
             }
             HStack(spacing: 12) {
-                link("Write Swift in Playground ↗", "https://attilathefun.github.io/playground/", size: 13)
+                link("Write Swift in Playground ↗", "https://attilathefun.github.io/shaker/", size: 13)
                 link("About Isomer ↗", "https://attilathefun.github.io/isomer/", size: 13)
             }
             Text("Three is an independent Swift port with no affiliation to the Three.js project.")
