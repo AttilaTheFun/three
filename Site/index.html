@@ -18,8 +18,8 @@
 <body>
   <canvas id="canvas"></canvas>
   <script type="module">
+    import { boot } from "./app/runtime/boot.jsSTAMP";
     try {
-      const { boot } = await import("./app/runtime/boot.jsSTAMP");
       await boot({canvas: document.getElementById("canvas"), wasmURL: "./app/app.wasmSTAMP",
                   rendererName: "dom", bundleIdentifier: "com.LoganShire.Three.Site",
                   bundleName: "Three", bundleVersion: "VERSION", fonts: null});
@@ -30,6 +30,7 @@
       const message = document.createElement("p");
       message.setAttribute("role", "alert");
       message.textContent = "Couldn’t start Three. " + (error?.message ?? String(error));
+      message.style.cssText = "position:fixed;inset:auto 0 0;z-index:1000;margin:0;padding:1rem;background:Canvas;color:CanvasText";
       document.body.prepend(message);
     }
   </script>
