@@ -112,7 +112,7 @@ Reuse a renderer on one device. Import `ThreeIsomer` to construct `try RenderTar
 | Instances | Indexed batches with per-instance color, transforms and picking |
 | Picking | Raycaster from normalized screen coordinates, optional recursive traversal |
 | Depth | depth32Float, less-equal test, mirrored winding. Single sample or a 4× multisample color target with a matching resolve texture |
-| Hosts | Apple SwiftPM, Wasm through Bazel and Isomer 0.83.1 |
+| Hosts | Apple SwiftPM, Wasm through Bazel and Isomer 0.85.1 |
 
 Directional shadows support one shadow-casting light per scene, opaque casters and Lambert receivers. A second active shadow light throws `SceneError.invalidShadow`. A masked or blended mesh with `castShadow` enabled throws `RenderError.unsupported` when the shadow pass includes it. Three.js can draw those casters. Double-sided Lambert materials now light back faces from their visible side, which can change existing scenes even with shadows disabled.
 

@@ -36,8 +36,14 @@ try run(["xcodebuild", "-version"])
 do {
     guard let device = MTLCreateSystemDefaultDevice() else { fatalError("No MTLDevice") }
     print("Metal device", device.name)
+    let lock = root.appendingPathComponent("Package.resolved")
+    let committed = try Data(contentsOf: lock)
     let tests = try run(["swift", "test", "--disable-automatic-resolution"], capture: true,
                         environment: ["THREE_CAPTURE": out.appendingPathComponent("offscreen.png").path])
+    guard try Data(contentsOf: lock) == committed else {
+        throw NSError(domain: "Mac SwiftPM changed Package.resolved", code: 1)
+    }
+    print("Mac SwiftPM tests used Package.resolved unchanged")
     let results = tests.split(separator: "\n").filter { $0.contains("✔ Test ") }.joined(separator: "\n")
     guard results.contains("Test run with ") else { throw NSError(domain: "Missing Apple test results", code: 1) }
     print(results)

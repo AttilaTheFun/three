@@ -8,7 +8,7 @@ let package = Package(
         .package(url: "https://github.com/AttilaTheFun/shireworks_kit.git", exact: "0.5.3"),
         .package(name: "Three", path: "../.."),
         .package(url: "https://github.com/AttilaTheFun/isomer.git",
-                 exact: "0.83.1"),
+                 exact: "0.85.1"),
     ],
     targets: [
         .executableTarget(name: "Gallery", dependencies: [
