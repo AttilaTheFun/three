@@ -16,13 +16,25 @@ struct Address {
     let page: Page
     let root: URL
     let selection: String
+    let menu: Bool
     let version = ProcessInfo.processInfo.environment["ISOMER_BUNDLE_SHORT_VERSION"] ?? ""
 
     init(_ location: URL) {
-        selection = location.fragment ?? ""
+        // Keep old fragment permalinks working alongside prerendered guide
+        // and example URLs, both at a domain root and under /three/.
         let directory = URL(string: "./", relativeTo: location)!.absoluteURL
-        page = Page(rawValue: directory.lastPathComponent) ?? .home
-        root = page == .home ? directory : URL(string: "../", relativeTo: directory)!.absoluteURL
+        let parent = URL(string: "../", relativeTo: directory)!.absoluteURL
+        if let section = Page(rawValue: parent.lastPathComponent), section == .documentation || section == .examples {
+            page = section
+            root = URL(string: "../", relativeTo: parent)!.absoluteURL
+            menu = directory.lastPathComponent == "browse" && location.fragment == nil
+            selection = location.fragment ?? (menu ? "" : directory.lastPathComponent)
+        } else {
+            page = Page(rawValue: directory.lastPathComponent) ?? .home
+            root = page == .home ? directory : parent
+            menu = false
+            selection = location.fragment ?? ""
+        }
     }
 
     func url(_ path: String) -> URL { URL(string: path, relativeTo: root)!.absoluteURL }

@@ -38,7 +38,8 @@ struct BrowserPage: View {
     @State private var query = ""
     @FocusState private var searchFocused: Bool
     @State private var choice: String?
-    @State private var expanded = false
+    @State private var expanded: Bool?
+    private var showingMenu: Bool { expanded ?? site.menu }
 
     private var docs: Bool { site.page == .documentation }
     private var compact: Bool { width < 750 }
@@ -65,15 +66,28 @@ struct BrowserPage: View {
             .foregroundColor(ink.opacity(0.7)).padding(.vertical, 8)
     }
 
+    // The static DOM needs ordinary links. Once Swift is running, keep
+    // selection in this view so browsing doesn't restart the Wasm runtime.
+    private func navigation<Label: View>(_ path: String, action: @escaping () -> Void,
+                                         @ViewBuilder label: () -> Label) -> some View {
+        Link(destination: site.url(site.page.rawValue + "/" + path), label: label)
+            .buttonStyle(.plain)
+            .environment(\.openURL, OpenURLAction { _ in
+                action()
+                return .handled
+            })
+    }
+
     private func row(_ label: String, id: String) -> some View {
         let active = selection == id
-        return Button { select(id) } label: {
+        let path = docs && !guides.contains(where: { $0.id == id }) ? "#" + id : id + "/"
+        return navigation(path, action: { select(id) }) {
             Text(label).font(.system(size: 15, weight: active ? .semibold : .regular))
                 .foregroundColor(active ? accent : ink)
                 .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: compact ? 44 : 37, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 8).fill(accent.opacity(active ? 0.11 : 0)))
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }
     }
 
     private var matches: [Reference] {
@@ -147,7 +161,7 @@ struct BrowserPage: View {
             }
             if section.id == "scenes" { link("Get started with Three →", "quick-start/") }
             if let example = examples.first(where: { $0.id == section.example }) {
-                link("Example · " + example.title + " →", "examples/#" + example.id)
+                link("Example · " + example.title + " →", "examples/" + example.id + "/")
             }
             caption("Related symbols").padding(.top, 8)
             ForEach(section.symbols, id: \.self) { name in
@@ -257,15 +271,15 @@ struct BrowserPage: View {
         Group {
             if compact {
                 VStack(spacing: 0) {
-                    Button { expanded.toggle() } label: {
+                    navigation(showingMenu ? "" : "browse/", action: { expanded = !showingMenu }) {
                         HStack {
                             Text(docs ? "Guides & symbols" : "Examples")
                             Spacer()
-                            Text(expanded ? "Close −" : "Browse +")
+                            Text(showingMenu ? "Close −" : "Browse +")
                         }.foregroundColor(accent).font(.system(size: 15, weight: .semibold))
                             .frame(height: 46).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                    if expanded { sidebar } else { article(width) }
+                    }
+                    if showingMenu { sidebar } else { article(width) }
                 }
             } else {
                 HStack(alignment: .top, spacing: 0) {

@@ -28,8 +28,24 @@ guard let stamp = preloads.firstMatch(of: #/app\.wasm(\?v=[0-9]+)"/#)?.1,
 let page = try String(contentsOfFile: "Site/index.html", encoding: .utf8)
     .replacingOccurrences(of: "STAMP", with: String(stamp))
     .replacingOccurrences(of: "PRELOADS", with: preloads)
-let pages = [("", "3D graphics for Swift"), ("quick-start", "Quick Start"),
+var pages = [("", "3D graphics for Swift"), ("quick-start", "Quick Start"),
              ("documentation", "Documentation"), ("examples", "Examples")]
+// Use the same catalog the Swift views use. Every guide and example
+// needs a real destination even before the browser has loaded Wasm.
+for (section, file, kind) in [
+    ("documentation", "Web/Browser.swift", "Guide"),
+    ("examples", "Sources/Gallery/ExampleCatalog.swift", "Example"),
+] {
+    let source = try String(contentsOfFile: "Examples/Gallery/" + file, encoding: .utf8)
+    let entries = source.matches(of: #/\b(Guide|Example)\(id: "([a-z0-9-]+)", title: "([^"]+)"/#)
+        .filter { $0.1 == kind }
+    guard !entries.isEmpty else { fatalError("Empty catalog in " + file) }
+    pages.append((section + "/browse", "Browse " + section))
+    for entry in entries { pages.append((section + "/" + entry.2, String(entry.3))) }
+}
+func basePath(_ path: String) -> String {
+    path.isEmpty ? "./" : String(repeating: "../", count: path.split(separator: "/").count)
+}
 for (path, title) in pages {
     let directory = path.isEmpty ? site : site.appendingPathComponent(path)
     try files.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -38,7 +54,7 @@ for (path, title) in pages {
     <link rel="preload" as="fetch" href="app/assets/Daylight.png" crossorigin>
     """ : ""
     try page.replacingOccurrences(of: "VERSION", with: version)
-        .replacingOccurrences(of: "ROOT", with: path.isEmpty ? "./" : "../")
+        .replacingOccurrences(of: "ROOT", with: basePath(path))
         .replacingOccurrences(of: "TITLE", with: title)
         .replacingOccurrences(of: "PREFETCH", with: prefetch)
         .write(to: directory.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
@@ -83,7 +99,12 @@ func checkSharedRuntime(in site: URL, paths: [String]) throws {
     for path in paths + ["app"] {
         let file = site.appendingPathComponent(path).appendingPathComponent("index.html")
         let html = try String(contentsOf: file, encoding: .utf8)
-        let base = path.isEmpty ? "./" : "../"
+        // WebKit resolves an inline dynamic import against the page URL
+        // instead of <base>. A preload alone can hide the resulting 404.
+        if path != "app" && !html.contains("import { boot } from \"./app/runtime/boot.js\(stamp)\"") {
+            fatalError("Expected a static boot import in \(file.path)")
+        }
+        let base = basePath(path)
         let prefix = path == "app" ? "./" : "./app/"
         let wasm = prefix + "app.wasm" + stamp
         guard path == "app" || html.contains("<base href=\"\(base)\">"),

@@ -18,7 +18,8 @@ func run(_ executable: String, _ arguments: [String]) throws -> Data {
 }
 
 func request(_ path: String, _ body: [String: Any]? = nil, delete: Bool = false) throws -> Any {
-    var args = ["-s", "--max-time", "60", "http://127.0.0.1:9515/" + path]
+    let port = CommandLine.arguments.dropFirst().first == "--safari" ? 4444 : 9515
+    var args = ["-s", "--max-time", "60", "http://127.0.0.1:\(port)/" + path]
     if let body {
         let json = try JSONSerialization.data(withJSONObject: body)
         args += ["-H", "Content-Type: application/json", "--data", String(decoding: json, as: UTF8.self)]
@@ -286,7 +287,7 @@ func checkAccessibility(root: String, url: String) throws {
             }
             let focused = try request(root + "/execute/sync", ["script": """
                 const el = document.activeElement;
-                return el.matches('button,[role=button]') ? el.innerText : '';
+                return el.matches('button,[role=button],a[href]') ? el.innerText : '';
                 """, "args": []]) as? String
             if focused?.contains(target) == true { return }
         }
@@ -372,8 +373,8 @@ func checkAccessibility(root: String, url: String) throws {
                     if path.isEmpty { try verifyTab("Reset") }
                     if path == "documentation/" || path == "examples/" {
                         let target = compact ? "Browse +" : (path == "documentation/" ? "Instancing" : "Textured cube")
-                        guard buttons.contains(where: { $0.contains(target) }) else {
-                            throw CaptureError.invalidResponse("Missing sidebar button at " + state)
+                        guard links.contains(where: { $0.contains(target) }) else {
+                            throw CaptureError.invalidResponse("Missing sidebar link at " + state)
                         }
                         try verifyTab(target)
                     }
@@ -531,6 +532,32 @@ func checkSite(root: String, url: String, output: String) throws {
         let highlighted = try request(root + "/execute/sync", ["script": script, "args": [type]])
         guard highlighted as? Bool == true else { throw CaptureError.invalidResponse("Plain Swift code for " + type) }
     }
+    func choose(_ label: String, touch: Bool = false) throws {
+        let script = """
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+            const node = walker.currentNode;
+            if (node.data.trim() !== arguments[0]) continue;
+            if (!node.parentElement.getClientRects().length) continue;
+            node.parentElement.scrollIntoView({ block: "nearest" });
+            const rect = node.parentElement.getBoundingClientRect();
+            return [rect.x + rect.width / 2, rect.y + rect.height / 2];
+        }
+        return [];
+        """
+        guard let p = try request(root + "/execute/sync", ["script": script, "args": [label]]) as? [Double],
+              p.count == 2 else { throw CaptureError.invalidResponse("Missing button " + label) }
+        if touch {
+            try command("Input.dispatchTouchEvent", ["type": "touchStart", "touchPoints": [["x": p[0], "y": p[1]]]])
+            try command("Input.dispatchTouchEvent", ["type": "touchEnd", "touchPoints": [[String: Double]]()])
+            return
+        }
+        for action in ["mousePressed", "mouseReleased"] {
+            try command("Input.dispatchMouseEvent", [
+                "type": action, "x": p[0], "y": p[1], "button": "left", "clickCount": 1,
+            ])
+        }
+    }
     // A fast Wasm startup can mask missing examples in the initial HTML.
     try command("Network.enable", [:])
     try command("Network.setBlockedURLs", ["urls": ["*boot.js*", "*app.wasm*"]])
@@ -546,29 +573,46 @@ func checkSite(root: String, url: String, output: String) throws {
         }
         try checkHighlighting(type: type)
     }
+    // Reproduce both inner-screen layouts with the runtime unavailable.
+    // Check the destination, not just the presence of the sidebar label.
+    try command("Emulation.setTouchEmulationEnabled", ["enabled": true])
+    func reached(_ suffix: String, text: String) throws {
+        for _ in 0..<50 {
+            let ok = try request(root + "/execute/sync", ["script": """
+                return location.pathname.endsWith(arguments[0]) &&
+                    !!document.querySelector('[data-iso-prebuilt]') &&
+                    document.body.innerText.includes(arguments[1]);
+                """, "args": [suffix, text]])
+            if ok as? Bool == true { return }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        throw CaptureError.invalidResponse("Touch navigation did not reach " + suffix)
+    }
+    for width in [669, 951] {
+        try command("Emulation.setDeviceMetricsOverride", [
+            "width": width, "height": width == 669 ? 860 : 568, "mobile": true, "deviceScaleFactor": 3,
+        ])
+        for (section, label, destination, snippet) in [
+            ("documentation/", "Instancing", "instancing/", "mesh = try InstancedMesh"),
+            ("examples/", "Textured cube", "cube/", "procedural wood texture"),
+        ] {
+            _ = try request(root + "/url", ["url": url + section])
+            if width == 669 {
+                try choose("Browse +", touch: true)
+                try reached(section + "browse/", text: label)
+            }
+            try choose(label, touch: true)
+            try reached(section + destination, text: snippet)
+            print("Prerendered touch navigation passed", section, width)
+        }
+    }
+    try command("Emulation.setTouchEmulationEnabled", ["enabled": false])
+    try command("Emulation.setDeviceMetricsOverride", [
+        "width": 390, "height": 844, "deviceScaleFactor": 1, "mobile": true,
+    ])
     try command("Network.setBlockedURLs", ["urls": [String]()])
     try visit("quick-start/index.html", expecting: ["Draw a textured cube", "final class CubeDemo"])
     try checkHighlighting(type: "CubeDemo")
-    func choose(_ label: String) throws {
-        let script = """
-        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-        while (walker.nextNode()) {
-            const node = walker.currentNode;
-            if (node.data.trim() !== arguments[0]) continue;
-            node.parentElement.scrollIntoView({ block: "nearest" });
-            const rect = node.parentElement.getBoundingClientRect();
-            return [rect.x + rect.width / 2, rect.y + rect.height / 2];
-        }
-        return [];
-        """
-        guard let p = try request(root + "/execute/sync", ["script": script, "args": [label]]) as? [Double],
-              p.count == 2 else { throw CaptureError.invalidResponse("Missing button " + label) }
-        for action in ["mousePressed", "mouseReleased"] {
-            try command("Input.dispatchMouseEvent", [
-                "type": action, "x": p[0], "y": p[1], "button": "left", "clickCount": 1,
-            ])
-        }
-    }
     try command("Emulation.setEmulatedMedia", [
         "features": [["name": "prefers-reduced-motion", "value": "reduce"]],
     ])
@@ -956,7 +1000,41 @@ func checkNative(_ folder: String) throws {
     }
 }
 
+// Start safaridriver -p 4444 and use a desktop or simulator session.
+// swift Tools/WebCapture.swift --safari SESSION_ID http://127.0.0.1:8181/three/
+// Run on a fresh session so cached preloads cannot hide the resolved URL.
+func checkSafari(session: String, url: String) throws {
+    let root = "session/" + session
+    for path in ["documentation/", "documentation/instancing/", "examples/cube/", "quick-start/"] {
+        _ = try request(root + "/url", ["url": url + path])
+        let script = """
+        const error = document.querySelector('[role="alert"]');
+        if (error) return error.innerText;
+        const expected = new URL('app/runtime/boot.js', arguments[0]).href;
+        const boots = performance.getEntriesByType('resource')
+            .map(r => r.name.split('?')[0]).filter(name => name.endsWith('/runtime/boot.js'));
+        const wrong = boots.find(name => name !== expected);
+        if (wrong) return 'Wrong boot URL: ' + wrong;
+        if (!boots.includes(expected) || document.querySelector('[data-iso-prebuilt]') ||
+            !document.querySelector('h1')) return 'waiting';
+        return 'live';
+        """
+        var status = "waiting"
+        for _ in 0..<100 {
+            status = try request(root + "/execute/sync", ["script": script, "args": [url]]) as? String ?? "unknown"
+            if status != "waiting" { break }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        guard status == "live" else { throw CaptureError.invalidResponse("Safari " + path + ": " + status) }
+        print("Safari started", path)
+    }
+}
+
 func checkGallery() throws {
+    if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--safari" {
+        try checkSafari(session: CommandLine.arguments[2], url: CommandLine.arguments[3])
+        return
+    }
     if CommandLine.arguments.count >= 4, CommandLine.arguments[1] == "--startup" {
         let output = CommandLine.arguments[2]
         let urls = Array(CommandLine.arguments.dropFirst(3))

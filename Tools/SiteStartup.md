@@ -111,3 +111,40 @@ Times are milliseconds since navigation start. Keep these milestones distinct.
   HTTP requests before accepting a trace. `observedUntil` gives the cutoff. Inspect late long
   tasks and the waterfall as well. A future lazy loader that intentionally
   leaves parts unloaded needs a separate navigation test for those parts.
+
+## Safari release check
+
+Before publishing each release, run this manually on the packaged web ZIP
+in a disposable Mac VM with Safari automation enabled. CI runs the Chromium
+touch checks and verifies the static import. Chromium alone cannot detect
+WebKit resolving an inline dynamic import against a nested page URL.
+
+Serve the unzipped site under a path like the published one. In a separate
+terminal run `safaridriver -p 4444`. With an iPhone simulator booted, run
+the following from the repository root, setting `WEB_ZIP` to the ZIP path
+and `UDID` to the simulator identifier.
+
+```bash
+set -eu
+root=$(mktemp -d)
+unzip -q "$WEB_ZIP" -d "$root/three"
+python3 -m http.server 8181 --bind 127.0.0.1 --directory "$root" >"$root/http.log" 2>&1 &
+server=$!
+driver=http://127.0.0.1:4444/session
+cleanup() {
+    if [ -n "${session:-}" ]; then curl -s -X DELETE "$driver/$session" >/dev/null || true; fi
+    kill "$server" || true
+}
+session=
+trap cleanup EXIT
+session=$(curl -fsS -H 'Content-Type: application/json' \
+    -d '{"capabilities":{"alwaysMatch":{"browserName":"Safari","platformName":"iOS","safari:useSimulator":true,"safari:deviceUDID":"'"$UDID"'"}}}' \
+    "$driver" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"]["sessionId"])')
+swift Tools/WebCapture.swift --safari "$session" http://127.0.0.1:8181/three/
+if grep ' 404 ' "$root/http.log"; then exit 1; fi
+```
+
+Expect four live pages and no failed requests. Stop safaridriver when done.
+On the Duo, also open Documentation in Safari, select Instancing in Open Wide,
+rotate to Open Tall and use Browse to select AnimationMixer. Check a guide
+and an example on a slow connection before the runtime starts.
