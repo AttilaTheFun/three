@@ -8,7 +8,9 @@ bazel_dep(name = "isomer", version = "0.83.1")
 bazel_dep(name = "rules_swift", version = "4.4.0.isomer.6")
 bazel_dep(name = "rules_shell", version = "0.8.0", dev_dependency = True)
 
-swift = use_extension("@rules_swift//swift:extensions.bzl", "swift")
+# Only the root module can configure rules_swift's toolchain. A consumer
+# of Three chooses its own Swift toolchain and optional Wasm SDK.
+swift = use_extension("@rules_swift//swift:extensions.bzl", "swift", dev_dependency = True)
 swift.toolchain(name = "swift_toolchain", swift_version = "6.4.2")
 swift.wasm_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
@@ -27,6 +29,7 @@ register_toolchains(
     "@swift_toolchain//:swift_toolchain_wasm32_ubuntu24.04-aarch64",
     "@swift_toolchain//:cc_toolchain_wasm32_xcode",
     "@swift_toolchain//:swift_toolchain_wasm32_xcode",
+    dev_dependency = True,
 )
 
 bazel_dep(name = "rules_swift_package_manager", version = "1.26.0")
