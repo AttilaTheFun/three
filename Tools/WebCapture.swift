@@ -40,7 +40,7 @@ struct Fixture: Decodable {
     let nativeCenterRGB: [[UInt8]]?
 }
 
-func compare(_ actual: Data, output: String, baseline: String) throws {
+func matches(_ actual: Data, baseline: String) throws -> Bool {
     let expected = try run("/usr/bin/convert", [baseline, "-alpha", "off", "-depth", "8", "rgb:-"])
     guard expected.count == actual.count else { throw CaptureError.invalidResponse("Reference dimensions") }
     let tokyo = baseline.contains("/Tokyo/")
@@ -65,7 +65,11 @@ func compare(_ actual: Data, output: String, baseline: String) throws {
     let meanLimit = native ? 0.59 : 0.19
     let failed = Double(beyond) > count * fraction ||
         (tokyo && (Double(large) > count * 0.0003 || means.contains { $0 > meanLimit }))
-    if failed {
+    return !failed
+}
+
+func compare(_ actual: Data, output: String, baseline: String) throws {
+    if try !matches(actual, baseline: baseline) {
         try saveDifference(output: output, baseline: baseline)
         throw CaptureError.invalidResponse("Pixel comparison failed: " + baseline)
     }
@@ -972,9 +976,38 @@ func capture(url: String, output: String, reference: String? = nil, center: [UIn
     throw CaptureError.timedOut
 }
 
-// Use exactly the same pixel checks for native offscreen output and the
-// WebGPU canvas. Run after bringing the native proof back to the CI container.
+// The reference comes from the published Mac proof, never from this run.
+// Keep its original comparison with upstream WebKit independent of Juicebox.
+func checkMetalReferences() throws {
+    let path = "Fixtures/Tokyo/"
+    _ = try run("/usr/bin/sha256sum", ["--check", "--strict", path + "Metal/SHA256SUMS"])
+    for time in 0...1 {
+        let file = path + "Metal/\(time).png"
+        let pixels = try run("/usr/bin/convert", [file, "-alpha", "off", "-depth", "8", "rgb:-"])
+        guard try matches(pixels, baseline: path + "WebKit/\(time).png") else {
+            throw CaptureError.invalidResponse("Mac reference differs from WebKit: " + file)
+        }
+    }
+    try checkTram(path + "Metal/0.png", path + "Metal/1.png")
+}
+
+// Both controls must fail the same numerical gate as the actual pictures.
+// A decode error or wrong dimensions must fail this test, too.
+func checkTokyoControls(_ first: String) throws {
+    let path = "Fixtures/Tokyo/Metal/"
+    let frozen = try run("/usr/bin/convert", [first, "-alpha", "off", "-depth", "8", "rgb:-"])
+    let shifted = try run("/usr/bin/convert", [first, "-roll", "+1+0", "-alpha", "off", "-depth", "8", "rgb:-"])
+    guard try !matches(frozen, baseline: path + "1.png") else {
+        throw CaptureError.invalidResponse("Pixel check accepted frozen Tokyo")
+    }
+    guard try !matches(shifted, baseline: path + "0.png") else {
+        throw CaptureError.invalidResponse("Pixel check accepted a one-pixel displacement")
+    }
+    print("Rejected frozen and displaced Tokyo controls")
+}
+
 func checkNative(_ folder: String) throws {
+    try checkMetalReferences()
     for platform in ["Mac", "iPhone"] {
         print("Checking", platform)
         let base = folder + "/" + platform + "/"
@@ -985,7 +1018,7 @@ func checkNative(_ folder: String) throws {
             for (i, time) in metadata.captureTimes.enumerated() {
                 let file = base + scene.lowercased() + "-\(time).png"
                 let pixels = try run("/usr/bin/convert", [file, "-alpha", "off", "-depth", "8", "rgb:-"])
-                let ref = path + (scene == "Tokyo" ? "WebKit/" : "") + "\(time).png"
+                let ref = path + (scene == "Tokyo" ? "Metal/" : "") + "\(time).png"
                 try compare(pixels, output: file, baseline: ref)
                 let offset = (512 * 256 + 256) * 3
                 let center = Array(pixels[offset..<(offset + 3)])
@@ -997,6 +1030,7 @@ func checkNative(_ folder: String) throws {
             }
         }
         try checkTram(base + "tokyo-0.png", base + "tokyo-1.png")
+        try checkTokyoControls(base + "tokyo-0.png")
     }
 }
 

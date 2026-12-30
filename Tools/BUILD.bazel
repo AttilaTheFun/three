@@ -1,0 +1,49 @@
+load("@build_bazel_rules_apple//apple:macos.bzl", "macos_command_line_application")
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+# The proof runner and launchers never ship in either Gallery archive.
+swift_library(
+    name = "proof_runner",
+    testonly = True,
+    srcs = ["NativeProof.swift"],
+    copts = ["-parse-as-library"],
+    module_name = "ThreeNativeProof",
+    tags = ["manual"],
+    deps = ["@isomer//headless/isomer_headless"],
+)
+
+macos_command_line_application(
+    name = "native_proof_macos",
+    testonly = True,
+    minimum_os_version = "15.0",
+    tags = ["manual"],
+    deps = [":proof_runner"],
+)
+
+# The Apple rule transitions to a Darwin output tree. Stage its signed
+# executable next to the launchers under the host's bazel-bin.
+genrule(
+    name = "stage_native_proof",
+    testonly = True,
+    srcs = [":native_proof_macos"],
+    outs = ["native_proof"],
+    cmd = "cp $< $@",
+    tags = ["manual"],
+)
+
+genrule(
+    name = "launchers",
+    testonly = True,
+    srcs = ["@isomer//drive/launchers:" + name for name in [
+        "ios_launcher.sh",
+        "macos_launcher.sh",
+        "requests.sh",
+    ]],
+    outs = [
+        "driver/ios_launcher.sh",
+        "driver/macos_launcher.sh",
+        "driver/requests.sh",
+    ],
+    cmd = "mkdir -p $(RULEDIR)/driver && cp $(SRCS) $(RULEDIR)/driver/",
+    tags = ["manual"],
+)

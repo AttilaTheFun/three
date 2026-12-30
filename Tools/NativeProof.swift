@@ -1,150 +1,174 @@
-// Launch the Bazel-built binaries in a disposable macOS desktop VM.
-// Only the library tests compile here. The app archives stay unchanged.
-import Foundation
-import Metal
+// Bazel builds this command and two driver-enabled Gallery bundles just for
+// Juicebox. The unsigned downloads live separately in .ci/packages.
 import CoreGraphics
+import Foundation
+import ImageIO
+import IsomerHeadless
+import Metal
 
-let fm = FileManager.default
-let root = URL(fileURLWithPath: fm.currentDirectoryPath)
-let out = root.appendingPathComponent(".ci/captures")
-let build = root.appendingPathComponent(".ci/Expanded")
-try fm.createDirectory(at: out, withIntermediateDirectories: true)
+@main
+struct NativeProof {
+    let files = FileManager.default
+    let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    let out: URL
+    var driver: URL { root.appendingPathComponent("driver") }
+    let bench = ProcessInfo.processInfo.environment["THREE_BENCHMARK"] == "1"
 
-@discardableResult
-func run(_ args: [String], capture: Bool = false, environment: [String:String] = [:]) throws -> String {
-    let task = Process()
-    task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    task.arguments = args
-    task.environment = ProcessInfo.processInfo.environment.merging(environment) { _, v in v }
-    let pipe = Pipe()
-    if capture { task.standardOutput = pipe }
-    if capture && args.first == "swift" { task.standardError = pipe }
-    try task.run()
-    let data = capture ? pipe.fileHandleForReading.readDataToEndOfFile() : Data()
-    task.waitUntilExit()
-    if task.terminationStatus != 0 {
-        if capture { FileHandle.standardError.write(data) }
-        throw NSError(domain: args[0], code: Int(task.terminationStatus))
+    struct Failure: Error { let message: String }
+
+    static func main() throws {
+        guard CommandLine.arguments.count == 2 else { throw Failure(message: "Expected captures directory") }
+        let proof = NativeProof(out: URL(fileURLWithPath: CommandLine.arguments[1]))
+        try proof.capture()
     }
-    return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-}
 
-let packages = root.appendingPathComponent(".ci/packages")
-let bench = ProcessInfo.processInfo.environment["THREE_BENCHMARK"] == "1"
-try fm.createDirectory(at: build, withIntermediateDirectories: true)
-try run(["xcodebuild", "-version"])
-do {
-    guard let device = MTLCreateSystemDefaultDevice() else { fatalError("No MTLDevice") }
-    print("Metal device", device.name)
-    let lock = root.appendingPathComponent("Package.resolved")
-    let committed = try Data(contentsOf: lock)
-    let tests = try run(["swift", "test", "--disable-automatic-resolution"], capture: true,
-                        environment: ["THREE_CAPTURE": out.appendingPathComponent("offscreen.png").path])
-    guard try Data(contentsOf: lock) == committed else {
-        throw NSError(domain: "Mac SwiftPM changed Package.resolved", code: 1)
+    func capture() throws {
+        try files.createDirectory(at: out, withIntermediateDirectories: true)
+        try run(["xcodebuild", "-version"])
+        guard let device = MTLCreateSystemDefaultDevice() else { throw Failure(message: "No MTLDevice") }
+        print("Metal device", device.name)
+        try packageTests()
+        setenv("ISOMER_PROOF", root.path, 1)
+        try captureMac()
+        try capturePhone()
+        print("Apple proof ready")
     }
-    print("Mac SwiftPM tests used Package.resolved unchanged")
-    let results = tests.split(separator: "\n").filter { $0.contains("✔ Test ") }.joined(separator: "\n")
-    guard results.contains("Test run with ") else { throw NSError(domain: "Missing Apple test results", code: 1) }
-    print(results)
-    try results.write(to: out.appendingPathComponent("tests.txt"), atomically: true, encoding: .utf8)
-}
 
-// The release job stamps the shared plist before invoking Bazel.
-func fields(_ url: URL) throws -> [String:String] {
-    let info = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil)
-    guard let dictionary = info as? [String:Any],
-          let version = dictionary["CFBundleShortVersionString"] as? String, !version.isEmpty,
-          let build = dictionary["CFBundleVersion"] as? String, !build.isEmpty else {
-        throw NSError(domain: "Missing version at " + url.path, code: 1)
+    @discardableResult
+    func run(_ args: [String], capture: Bool = false, environment: [String: String] = [:]) throws -> String {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        task.arguments = args
+        task.environment = ProcessInfo.processInfo.environment.merging(environment) { _, v in v }
+        let pipe = Pipe()
+        if capture { task.standardOutput = pipe }
+        if capture && args.first == "swift" { task.standardError = pipe }
+        try task.run()
+        let data = capture ? pipe.fileHandleForReading.readDataToEndOfFile() : Data()
+        task.waitUntilExit()
+        if task.terminationStatus != 0 {
+            if capture { FileHandle.standardError.write(data) }
+            throw Failure(message: "\(args) exited \(task.terminationStatus)")
+        }
+        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
-    return ["version": version, "build": build]
-}
-let stamped = try fields(root.appendingPathComponent("Examples/Gallery/Info.plist"))
 
-func unpack(_ archive: String, mac: Bool) throws -> URL {
-    let folder = build.appendingPathComponent(archive)
-    try run(["ditto", "-x", "-k", packages.appendingPathComponent(archive).path, folder.path])
-    let app = folder.appendingPathComponent(mac ? "Three.app" : "Payload/Three.app")
-    let plist = app.appendingPathComponent(mac ? "Contents/Info.plist" : "Info.plist")
-    guard try fields(plist) == stamped else { throw NSError(domain: "Wrong app version", code: 1) }
-    return app
-}
-
-func waitFor(_ file: URL) throws {
-    for _ in 0..<180 {
-        if fm.fileExists(atPath: file.path) { return }
-        Thread.sleep(forTimeInterval: 0.5)
+    func packageTests() throws {
+        let tests = try run(["swift", "test", "--skip-build", "--disable-automatic-resolution"], capture: true,
+                            environment: ["THREE_CAPTURE": out.appendingPathComponent("offscreen.png").path])
+        let results = tests.split(separator: "\n").filter { $0.contains("✔ Test ") }.joined(separator: "\n")
+        guard results.contains("Test run with ") else { throw Failure(message: "Missing Apple test results") }
+        print(results)
+        try results.write(to: out.appendingPathComponent("tests.txt"), atomically: true, encoding: .utf8)
     }
-    throw NSError(domain: "Timed out waiting for " + file.lastPathComponent, code: 1)
-}
 
-func environment(_ folder: String, prefix: String = "") -> [String:String] {
-    [prefix + "ISO_THREE_CAPTURE": folder,
-     prefix + "ISO_THREE_PROOF": "1",
-     prefix + "ISO_THREE_BENCHMARK": bench ? "1" : "0",
-     prefix + "ISO_THREE_LAUNCH": String(Date().timeIntervalSince1970)]
-}
+    func fields(_ url: URL) throws -> [String: String] {
+        let info = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil)
+        guard let dictionary = info as? [String: Any],
+              let version = dictionary["CFBundleShortVersionString"] as? String, !version.isEmpty,
+              let build = dictionary["CFBundleVersion"] as? String, !build.isEmpty else {
+            throw Failure(message: "Missing version at " + url.path)
+        }
+        return ["version": version, "build": build]
+    }
 
-func verifyFiles(_ folder: URL, copyTo destination: URL? = nil) throws {
-    if let destination { try fm.createDirectory(at: destination, withIntermediateDirectories: true) }
-    let files = ["launch.txt", "tokyo-0.png", "tokyo-1.png", "cube-0.png", "cube-1.png"]
-    for name in files + (bench ? ["benchmark.txt"] : []) {
-        let source = folder.appendingPathComponent(name)
-        try waitFor(source)
-        if name.hasSuffix(".txt") { print(try String(contentsOf: source, encoding: .utf8)) }
-        if let destination { try fm.copyItem(at: source, to: destination.appendingPathComponent(name)) }
+    func unpack(_ archive: String, mac: Bool) throws -> URL {
+        let folder = root.appendingPathComponent(mac ? "desktop" : "simulator")
+        try run(["ditto", "-x", "-k", driver.appendingPathComponent(archive).path, folder.path])
+        let app = folder.appendingPathComponent(mac ? "Three.app" : "Payload/Three.app")
+        let plist = app.appendingPathComponent(mac ? "Contents/Info.plist" : "Info.plist")
+        let stamped = try fields(root.appendingPathComponent("Examples/Gallery/Info.plist"))
+        guard try fields(plist) == stamped else { throw Failure(message: "Wrong app version in " + archive) }
+        return app
+    }
+
+    func launch(_ platform: String, capture: String) throws -> HeadlessApp {
+        try HeadlessApp(launcher: driver.appendingPathComponent(platform + "_launcher.sh").path,
+                        environment: ["ISO_THREE_CAPTURE": capture, "ISO_THREE_PROOF": "1",
+                                      "ISO_THREE_BENCHMARK": bench ? "1" : "0",
+                                      "ISO_THREE_LAUNCH": String(Date().timeIntervalSince1970)],
+                        fresh: false, timeout: 360)
+    }
+
+    func verifyFiles(_ folder: URL, copyTo destination: URL? = nil) throws {
+        if let destination { try files.createDirectory(at: destination, withIntermediateDirectories: true) }
+        let names = ["launch.txt", "tokyo-0.png", "tokyo-1.png", "cube-0.png", "cube-1.png"]
+        let deadline = Date().addingTimeInterval(180)
+        for name in names + (bench ? ["benchmark.txt"] : []) {
+            let source = folder.appendingPathComponent(name)
+            while !files.isReadableFile(atPath: source.path) {
+                guard Date() < deadline else { throw Failure(message: "Timed out waiting for " + source.path) }
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+            if name.hasSuffix(".txt") { print(try String(contentsOf: source, encoding: .utf8)) }
+            if let destination { try files.copyItem(at: source, to: destination.appendingPathComponent(name)) }
+        }
+    }
+
+    // WindowServer can list the first window before it can capture it. Compare
+    // decoded pixels so PNG metadata cannot prevent a pair from settling.
+    func stablePicture(_ app: HeadlessApp, name: String) throws {
+        var previous: Data?
+        let deadline = Date().addingTimeInterval(90)
+        repeat {
+            if let id = try app.picture("gallery") {
+                let png = root.appendingPathComponent("screens/\(id).png")
+                if let source = CGImageSourceCreateWithURL(png as CFURL, nil),
+                   let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+                   let bytes = image.dataProvider?.data {
+                    let pixels = bytes as Data
+                    if pixels == previous {
+                        try files.copyItem(at: png, to: out.appendingPathComponent(name + ".png"))
+                        print("Two consecutive \(name) screenshots matched")
+                        return
+                    }
+                    previous = pixels
+                } else {
+                    previous = nil
+                }
+            } else {
+                previous = nil
+            }
+            Thread.sleep(forTimeInterval: 1)
+        } while Date() < deadline
+        throw Failure(message: "No two matching \(name) screenshots")
+    }
+
+    func captureMac() throws {
+        let bundle = try unpack("Three.zip", mac: true)
+        setenv("ISOMER_MAC_APP", bundle.path, 1)
+        let folder = out.appendingPathComponent("Mac")
+        let app = try launch("macos", capture: folder.path)
+        defer { app.quit() }
+        try verifyFiles(folder)
+        try stablePicture(app, name: "macOS")
+    }
+
+    func capturePhone() throws {
+        let sim = ["xcrun", "simctl"]
+        let bundle = try unpack("Simulator.ipa", mac: false)
+        let ident = try run(["plutil", "-extract", "CFBundleIdentifier", "raw",
+                             bundle.appendingPathComponent("Info.plist").path], capture: true)
+        // A fresh simulator avoids residue, including stale in-app captures.
+        let id = try run(sim + ["create", "Three Proof", "iPhone 17"], capture: true)
+        guard UUID(uuidString: id) != nil else { throw Failure(message: "Invalid simulator id " + id) }
+        defer {
+            _ = try? run(sim + ["shutdown", id])
+            _ = try? run(sim + ["delete", id])
+        }
+        try run(sim + ["boot", id])
+        try run(sim + ["bootstatus", id, "-b"])
+        try run(sim + ["status_bar", id, "override", "--time", "9:41", "--dataNetwork", "wifi",
+                       "--wifiMode", "active", "--wifiBars", "3", "--cellularMode", "active",
+                       "--cellularBars", "4", "--operatorName", "", "--batteryState", "charged", "--batteryLevel", "100"])
+        try run(sim + ["install", id, bundle.path])
+        setenv("ISOMER_SIMULATOR", id, 1)
+        setenv("ISOMER_BUNDLE_ID", ident, 1)
+        let app = try launch("ios", capture: "Documents")
+        defer { app.quit() }
+        let location = try run(sim + ["get_app_container", id, ident, "data"], capture: true)
+        let folder = URL(fileURLWithPath: location).appendingPathComponent("Documents")
+        try verifyFiles(folder, copyTo: out.appendingPathComponent("iPhone"))
+        try stablePicture(app, name: "iOS")
     }
 }
-
-func captureMac(_ mac: URL) throws {
-    let folder = out.appendingPathComponent("Mac")
-    let args = environment(folder.path).flatMap { ["--env", $0.key + "=" + $0.value] }
-    try run(["open", "-n"] + args + [mac.path])
-    try verifyFiles(folder)
-    Thread.sleep(forTimeInterval: 1)
-    let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String:Any]]
-    guard let window = windows?.first(where: {
-        $0["kCGWindowOwnerName"] as? String == "Three" && $0["kCGWindowLayer"] as? Int == 0
-    }), let number = window["kCGWindowNumber"] as? Int, let pid = window["kCGWindowOwnerPID"] as? Int else {
-        throw NSError(domain: "No Three window", code: 1)
-    }
-    try run(["screencapture", "-x", "-o", "-l", String(number), out.appendingPathComponent("macOS.png").path])
-    try run(["kill", String(pid)])
-}
-
-struct Devices: Decodable {
-    struct Device: Decodable { let name, udid, state: String }
-    let devices: [String:[Device]]
-}
-
-func capturePhone() throws {
-    let sim = ["xcrun", "simctl"]
-    let json = try run(sim + ["list", "devices", "available", "-j"], capture: true)
-    let devices = try JSONDecoder().decode(Devices.self, from: Data(json.utf8)).devices
-    let phones = devices.keys.sorted().reversed().flatMap { devices[$0] ?? [] }.filter { $0.name.hasPrefix("iPhone") }
-    guard let phone = phones.first(where: { $0.state == "Booted" }) ?? phones.first else { fatalError("No iPhone simulator") }
-    print("Simulator", phone.name)
-    let id = phone.udid
-    if phone.state != "Booted" { try run(sim + ["boot", id]) }
-    let app = try unpack("Simulator.ipa", mac: false)
-    try run(sim + ["bootstatus", id, "-b"])
-    try run(sim + ["status_bar", id, "override", "--time", "9:41", "--dataNetwork", "wifi", "--wifiMode", "active",
-                   "--wifiBars", "3", "--cellularMode", "active", "--cellularBars", "4", "--operatorName", "",
-                   "--batteryState", "charged", "--batteryLevel", "100"])
-    let bundle = try run(["plutil", "-extract", "CFBundleIdentifier", "raw",
-                          app.appendingPathComponent("Info.plist").path], capture: true)
-    try run(sim + ["install", id, app.path])
-    try run(sim + ["launch", id, bundle], environment: environment("Documents", prefix: "SIMCTL_CHILD_"))
-    let location = try run(sim + ["get_app_container", id, bundle, "data"], capture: true)
-    let folder = URL(fileURLWithPath: location).appendingPathComponent("Documents")
-    try verifyFiles(folder, copyTo: out.appendingPathComponent("iPhone"))
-    Thread.sleep(forTimeInterval: 1)
-    let display = phone.name.contains("Duo") ? ["--display=1"] : []
-    try run(sim + ["io", id, "screenshot"] + display + ["--mask=black", out.appendingPathComponent("iOS.png").path])
-    try run(sim + ["terminate", id, bundle])
-}
-
-try captureMac(unpack("Three.zip", mac: true))
-try capturePhone()
-print("Apple proof ready")
