@@ -9,17 +9,44 @@ struct LaunchFailure: Error {
     init(_ message: String) { self.message = message }
 }
 
-func visibleWindow(pid: pid_t) -> Bool {
+func visibleWindow(pid: pid_t) -> CGWindowID? {
     let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                              kCGNullWindowID) as? [[String: Any]] ?? []
-    return windows.contains { window in
+    for window in windows {
         guard window[kCGWindowOwnerPID as String] as? pid_t == pid,
               window[kCGWindowLayer as String] as? Int == 0,
               let bounds = window[kCGWindowBounds as String] as? [String: Any],
-              let width = bounds["Width"] as? Double, let height = bounds["Height"] as? Double
-        else { return false }
-        return width >= 160 && height >= 120 && (window[kCGWindowAlpha as String] as? Double ?? 1) > 0
+              let width = bounds["Width"] as? Double, let height = bounds["Height"] as? Double,
+              width >= 160, height >= 120, (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+              let id = window[kCGWindowNumber as String] as? CGWindowID else { continue }
+        return id
     }
+    return nil
+}
+
+// The normal download animates. Sample inside the window, away from its
+// title and controls, without requiring two frames of the movie to match.
+@MainActor
+func hasContent(window: CGWindowID, work: URL) throws -> Bool {
+    let png = work.appendingPathComponent("window.png")
+    defer { try? FileManager.default.removeItem(at: png) }
+    let shot = Process()
+    shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    shot.arguments = ["-x", "-o", "-l", String(window), png.path]
+    try shot.run()
+    shot.waitUntilExit()
+    guard shot.terminationStatus == 0, let bitmap = NSBitmapImageRep(data: try Data(contentsOf: png)) else {
+        return false
+    }
+    var colors = Set<Int>()
+    for y in 8..<24 {
+        for x in 8..<24 {
+            guard let sample = bitmap.colorAt(x: bitmap.pixelsWide * x / 32, y: bitmap.pixelsHigh * y / 32),
+                  let c = sample.usingColorSpace(.sRGB) else { continue }
+            colors.insert(Int(c.redComponent * 15) * 256 + Int(c.greenComponent * 15) * 16 + Int(c.blueComponent * 15))
+        }
+    }
+    return colors.count >= 8
 }
 
 @MainActor
@@ -53,18 +80,30 @@ func check(archive: String, version: String) async throws {
         throw LaunchFailure("Launch Services opened a different copy of Three")
     }
     let deadline = Date().addingTimeInterval(180)
-    var appeared: Date?
+    var visible: CGWindowID?
+    var appeared = Date()
+    var painted = false
     while Date() < deadline {
         guard !app.isTerminated else { throw LaunchFailure("Three quit during startup") }
-        if visibleWindow(pid: app.processIdentifier) {
-            let since = appeared ?? Date()
-            appeared = since
-            if Date().timeIntervalSince(since) >= 10 {
-                print("Signed Three \(version) kept its window visible for 10 seconds")
-                return
+        if let window = visibleWindow(pid: app.processIdentifier) {
+            if visible != window {
+                visible = window
+                appeared = Date()
+                painted = false
+            }
+            if Date().timeIntervalSince(appeared) >= 10 {
+                if try hasContent(window: window, work: work) {
+                    if painted && !app.isTerminated {
+                        print("Three \(version) signature valid, window drawn in Juicebox")
+                        return
+                    }
+                    painted = true
+                } else {
+                    painted = false
+                }
             }
         } else {
-            appeared = nil
+            visible = nil
         }
         try await Task.sleep(nanoseconds: 500_000_000)
     }
