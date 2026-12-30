@@ -7,7 +7,6 @@ alias(name = "release", actual = "@swiftpkg_build_tools//:release")
 alias(name = "sign", actual = "@swiftpkg_build_tools//:sign")
 alias(name = "tests_proof", actual = "@swiftpkg_build_tools//:tests-proof")
 alias(name = "proof_diff", actual = "@swiftpkg_build_tools//:proof-diff")
-alias(name = "mac_vm", actual = "@swiftpkg_build_tools//:mac-vm")
 
 # What `sign apple` runs (MODULE.bazel's signing tools): rcodesign, and rules_applecross's dmg for the app's
 # disk image.

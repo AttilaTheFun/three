@@ -7,6 +7,7 @@ build:linux --repo_env=CXX=clang++
 build --apple_platform_type=macos
 build --macos_minimum_os=14.0
 build --ios_minimum_os=17.0
+build:drive --@isomer//drive:headful
 build:ci_device --ios_multi_cpus=arm64
 build:ci_device --ios_signing_cert_name=-
 common:linux --repo_env=BAZEL_NO_APPLE_CPP_TOOLCHAIN=1

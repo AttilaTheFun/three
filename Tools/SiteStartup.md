@@ -115,7 +115,7 @@ Times are milliseconds since navigation start. Keep these milestones distinct.
 ## Safari release check
 
 Before publishing each release, run this manually on the packaged web ZIP
-in a disposable Mac VM with Safari automation enabled. CI runs the Chromium
+on a Mac with Safari automation enabled. CI runs the Chromium
 touch checks and verifies the static import. Chromium alone cannot detect
 WebKit resolving an inline dynamic import against a nested page URL.
 

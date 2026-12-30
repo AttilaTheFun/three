@@ -13,7 +13,16 @@ The test camera and the two 512 × 512 single-sample capture times are in [scene
 | Apple Metal, Mac and iPhone Simulator | 6,300 / 6,215 | 73 / 73 | 0.559 | 53, 61, 75 | 4,115 |
 | Isomer WebGPU, Chrome SwiftShader | 1,427 / 1,428 | 62 / 62 | 0.161 | 54, 61, 75 | 4,114 |
 
-For this scene the measured limits are 2.5% beyond 3/255 on Apple and 0.60% in the browser. Neither can exceed 0.03% beyond 32/255. The maximum mean absolute channel errors are 0.59 and 0.19 respectively. Each check requires the stated center exactly and at least 3,900 changing pixels above 32/255 in the 60 × 105 tram region at (450, 265). The Mac and simulator frames were byte-identical. The simpler cube retains its independent 0.5% limit against the common baseline.
+### Native proof in Juicebox
+
+The native reference is the Mac's Metal output. The current captures come from the Mac and iPhone simulator apps running in Juicebox in the release container. `swift Tools/WebCapture.swift --native .ci/captures` runs two comparisons.
+
+1. Check the [pinned Mac frames](Metal) against [Three.js in WebKit](WebKit). This guards the reference itself. At most 2.5% of pixels may differ by more than 3/255, with a maximum mean absolute error of 0.59 byte levels in each channel.
+2. Check both Juicebox captures against those Mac frames. This tests the build with the same budget as the browser comparison against the Chrome fixtures. At most 0.60% of pixels may differ by more than 3/255, with a maximum mean error of 0.19.
+
+Both comparisons allow at most 0.03% of pixels beyond 32/255. The app checks also require the stated center exactly and at least 3,900 changing pixels above 32/255 in the 60 × 105 tram region at (450, 265). The cube retains its independent 0.5% limit. The browser keeps its original references and thresholds.
+
+The native check must reject a frozen scene (the first capture compared with the second reference) and a horizontal shift of one pixel. These global budgets can miss small local errors. In a spot test on the first frame, all 56 patches of 6 × 6 pixels filled from a neighboring color slipped through, as did 8 of 56 patches of 12 × 12. Changes to small details still need visual review.
 
 ## Release measurements
 
@@ -34,4 +43,4 @@ Launch request through first GPU completion took 0.942 s on Mac and 2.404 s on t
 
 The optimized browser build on Linux arm64, five CPUs and 18 GB, Chrome 157 with SwiftShader, Isomer 0.78.1 and Bazel opt used 21,046,819 Wasm bytes (6,248,948 gzip -6). In the same instance workload, CPU time was 0.475 / 1.725 ms at 1,000 and 2.180 / 6.900 ms at 10,000. GPU timestamps were unavailable. These figures measure submission time on a shared VM.
 
-To reproduce, run `THREE_BENCHMARK=1 swift Tools/NativeProof.swift` in a fresh checkout on a disposable Mac with Xcode, a logged-in desktop and an iPhone simulator. It launches the two apps and writes captures under .ci/captures. In the Linux CI image, run `swift Tools/WebCapture.swift --native .ci/captures` for image comparisons. See the [instancing benchmark](../Instances/README.md) for the browser command.
+For a new capture use the native proof steps in [the release workflow](../../.github/workflows/release.yml). The job builds separate `--config=drive` apps and a Mac command, then runs `swift Tools/CheckApple.swift --proof` inside Juicebox. To include timings in a local diagnostic run, pass `THREE_BENCHMARK=1` through `juicebox-ci run -e THREE_BENCHMARK`. Juicebox timings describe its software renderer. Compare hardware performance on the same hardware. See the [instancing benchmark](../Instances/README.md) for the browser command.
