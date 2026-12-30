@@ -26,7 +26,6 @@ jobs:
     timeout-minutes: 240
     permissions:
       contents: write
-      actions: read
       id-token: write
     env:
       KIND: ${{ inputs.run }}
@@ -35,13 +34,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Require a successful main run for this commit
-        if: inputs.run == 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/main.yml/runs?branch=main&head_sha=$GITHUB_SHA&status=success" \
-            --jq '.workflow_runs[].head_sha' | grep -Fx "$GITHUB_SHA"
+      - name: Check that the library and Wasm dependency pins agree
+        # Linux SwiftPM can remove the root lockfile during swift test.
+        run: cmp Package.resolved Dependencies/Package.resolved
       - name: Build release tools without signing keys
         run: |
           /opt/nimbus/bin/nimbus job cache-write --wait-for-job 600
@@ -57,6 +52,22 @@ jobs:
             test -x "$root/$path"
             echo "BUILD_TOOLS_${tool^^}=$root/$path" >> "$GITHUB_ENV"
           done
+      - name: Build ThreeCore
+        if: inputs.run == 'release'
+        run: bazel build //:ThreeCore
+      - name: Build ThreeCore from a separate Bazel module
+        if: inputs.run == 'release'
+        working-directory: Tests/BazelConsumer
+        run: bazel --batch build @three//:ThreeCore
+      - name: Compile the package tests against Apple frameworks
+        id: apple_tests
+        if: inputs.run == 'release'
+        run: |
+          juicebox-ci up
+          juicebox-ci run -- swift Tools/CheckApple.swift
+      - name: Stop Juicebox
+        if: always() && steps.apple_tests.outcome != 'skipped'
+        run: juicebox-ci down
       - name: Stamp and check the release line
         id: version
         env:
@@ -68,7 +79,6 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Cross-compile the Apple apps and check the bundles
         run: |
-          cmp Package.resolved Dependencies/Package.resolved
           mkdir -p .ci/packages
           bazel build -c opt --config=apple_on_linux --macos_cpus=arm64 //Examples/Gallery:macos
           cp bazel-bin/Examples/Gallery/macos.zip .ci/packages/Three.zip
