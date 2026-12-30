@@ -1,19 +1,22 @@
 # "release" runs all checks and proposes a verified draft with its proof.
 # "prerelease" prepares a draft without a proof. Each app is signed once.
-# Only pages.yml runs when the reviewed release is published.
+# Pages only deploys a published, non-prerelease archive.
 name: release
 on:
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       run:
-        description: Propose a verified release or prepare a prerelease draft
+        description: Prepare a draft or deploy an already published site
         type: choice
-        options: [release, prerelease]
+        options: [release, prerelease, pages]
         default: release
         required: true
-concurrency:
-  group: release
-  cancel-in-progress: false
+      tag:
+        description: Published tag for pages (empty for latest)
+        required: false
+        type: string
 permissions:
   contents: read
 defaults:
@@ -21,23 +24,65 @@ defaults:
     shell: bash --noprofile --norc -euo pipefail {0}
 jobs:
   release:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      (github.event_name == 'release' && !github.event.release.prerelease) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    environment: ${{ (github.event_name == 'release' || inputs.run == 'pages') && 'github-pages' || '' }}
+    concurrency:
+      group: ${{ (github.event_name == 'release' || inputs.run == 'pages') && 'pages' || 'release' }}
+      cancel-in-progress: false
     runs-on: [self-hosted, ci]
     timeout-minutes: 240
     permissions:
       contents: write
+      pages: write
       id-token: write
     env:
-      KIND: ${{ inputs.run }}
+      KIND: ${{ github.event_name == 'release' && 'pages' || inputs.run }}
       APPLE_PROFILES_SECRET: apple-profiles-11
     steps:
+      - name: Verify the published web package
+        if: env.KIND == 'pages'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          cd "$RUNNER_TEMP"
+          if [ -z "$TAG" ]; then TAG="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"; fi
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" = false
+          site="Three-${TAG#v}-web.zip"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$site" -p SHA256SUMS
+          awk -v site="$site" '$2 == site && NF == 2 { print $1 "  " site }' SHA256SUMS | sha256sum --check --strict -
+          unzip -q "$site" -d site
+          test -f site/index.html && test -f site/app/index.html && test -s site/app/app.wasm
+          tar -cf artifact.tar -C site .
+      - uses: actions/upload-artifact@v4
+        if: env.KIND == 'pages'
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/deploy-pages@v4
+        id: publish
+        if: env.KIND == 'pages'
+        continue-on-error: true
+      - if: env.KIND == 'pages' && steps.publish.outcome == 'failure'
+        run: sleep 30
+      - uses: actions/deploy-pages@v4
+        id: retry
+        if: env.KIND == 'pages' && steps.publish.outcome == 'failure'
       - uses: actions/checkout@v5
+        if: env.KIND == 'release' || env.KIND == 'prerelease'
         with:
           persist-credentials: false
       - name: Check that the library and Wasm dependency pins agree
+        if: env.KIND == 'release' || env.KIND == 'prerelease'
         # Linux SwiftPM can remove the root lockfile during swift test.
         run: cmp Package.resolved Dependencies/Package.resolved
       - name: Build release tools without signing keys
+        if: env.KIND == 'release' || env.KIND == 'prerelease'
         run: |
           /opt/nimbus/bin/nimbus job cache-write --wait-for-job 600
           rc="$(/opt/nimbus/bin/nimbus job bazel-config --no-apple-on-linux)"
@@ -46,29 +91,21 @@ jobs:
           cp ../../.bazelrc.user .
           bazel build //:all
           root="$(bazel info execution_root)"
-          for tool in sign release rcodesign dmg mac_vm tests_proof proof_diff gallery_settings; do
+          for tool in sign release rcodesign dmg tests_proof proof_diff gallery_settings; do
             files="$(bazel cquery --output=files "//:$tool")"
             path="${files%%$'\n'*}"
             test -x "$root/$path"
             echo "BUILD_TOOLS_${tool^^}=$root/$path" >> "$GITHUB_ENV"
           done
       - name: Build ThreeCore
-        if: inputs.run == 'release'
+        if: env.KIND == 'release'
         run: bazel build //:ThreeCore
       - name: Build ThreeCore from a separate Bazel module
-        if: inputs.run == 'release'
+        if: env.KIND == 'release'
         working-directory: Tests/BazelConsumer
         run: bazel --batch build @three//:ThreeCore
-      - name: Compile the package tests against Apple frameworks
-        id: apple_tests
-        if: inputs.run == 'release'
-        run: |
-          juicebox-ci up
-          juicebox-ci run -- swift Tools/CheckApple.swift
-      - name: Stop Juicebox
-        if: always() && steps.apple_tests.outcome != 'skipped'
-        run: juicebox-ci down
       - name: Stamp and check the release line
+        if: env.KIND == 'release' || env.KIND == 'prerelease'
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -78,6 +115,7 @@ jobs:
           "$BUILD_TOOLS_RELEASE" check-line "$version"
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Cross-compile the Apple apps and check the bundles
+        if: env.KIND == 'release' || env.KIND == 'prerelease'
         run: |
           mkdir -p .ci/packages
           bazel build -c opt --config=apple_on_linux --macos_cpus=arm64 //Examples/Gallery:macos
@@ -85,20 +123,35 @@ jobs:
           bazel build -c opt --config=apple_on_linux --config=ci_device //Examples/Gallery:ios
           cp bazel-bin/Examples/Gallery/ios.ipa .ci/packages/Three.ipa
           swift Tools/CheckBundles.swift .ci/packages "$VERSION"
-      - name: Capture the Bazel-built apps on Apple Metal
-        if: inputs.run == 'release'
+      - name: Build separate proof apps and the Isomer driver
+        if: env.KIND == 'release'
         run: |
-          bazel build -c opt --config=apple_on_linux --ios_multi_cpus=sim_arm64 //Examples/Gallery:ios
-          folder="$RUNNER_TEMP/three"
-          mkdir -p "$folder/Tools" "$folder/.ci/packages"
-          cp -R Package.swift Package.resolved Sources Tests Examples "$folder/"
-          cp Tools/NativeProof.swift "$folder/Tools/"
-          cp .ci/packages/Three.zip "$folder/.ci/packages/"
-          cp bazel-bin/Examples/Gallery/ios.ipa "$folder/.ci/packages/Simulator.ipa"
-          "$BUILD_TOOLS_MAC_VM" --folder "$folder" --out .ci/captures -- swift Tools/NativeProof.swift
-          cp -R "$folder/.ci/captures" .ci/
+          bazel build -c opt --config=apple_on_linux --macos_cpus=arm64 //Tools:native_proof //Tools:launchers
+          mkdir .ci/driver .ci/captures
+          cp bazel-bin/Tools/native_proof bazel-bin/Tools/driver/*.sh .ci/driver/
+          chmod +x .ci/driver/native_proof .ci/driver/*_launcher.sh
+          # Bazel clears bazel-bin when a single build targets both Apple platforms.
+          drive=(-c opt --config=apple_on_linux --config=drive --macos_cpus=arm64 --ios_multi_cpus=sim_arm64)
+          bazel build "${drive[@]}" //Examples/Gallery:macos
+          cp bazel-bin/Examples/Gallery/macos.zip .ci/driver/Three.zip
+          bazel build "${drive[@]}" //Examples/Gallery:ios
+          cp bazel-bin/Examples/Gallery/ios.ipa .ci/driver/Simulator.ipa
+          # Juicebox works on a copy under the tester's temporary directory.
+          # Only its captures need to be writable from macOS.
+          chmod a+rwx .ci/captures
+      - name: Compile and run Apple package tests and capture both apps in Juicebox
+        id: apple_tests
+        if: env.KIND == 'release'
+        run: |
+          juicebox-ci up
+          juicebox-ci unlocked
+          juicebox-ci run --timeout 2400 -- swift Tools/CheckApple.swift --proof
           test -s .ci/captures/tests.txt
+      - name: Stop Juicebox before fetching signing keys
+        if: always() && env.KIND == 'release' && steps.apple_tests.outcome != 'skipped'
+        run: juicebox-ci down
       - name: Build the optimized Wasm app and capture the Pages image
+        if: env.KIND == 'release' || env.KIND == 'prerelease'
         run: |
           bazel build -c opt //Examples/Gallery:web
           gallery=bazel-bin/Examples/Gallery
@@ -106,21 +159,21 @@ jobs:
           swift Tools/Website.swift "$VERSION" "$gallery/web_site" .ci/tokyo.png .ci/site
           (cd .ci/site && zip -qr ../web.zip .)
       - name: Run the portable, shader and image checks
-        if: inputs.run == 'release'
+        if: env.KIND == 'release'
         run: |
           swift test 2>&1 | tee .ci/portable.log
           bazel run -c opt //:ShaderChecks
           swift Tools/WebCapture.swift --native .ci/captures
           THREE_WEB_PATH=app/ swift Tools/WebCapture.swift bazel-bin/Examples/Gallery/web .ci/site .ci/web.png
       - name: Assemble the test results and renderer proof
-        if: inputs.run == 'release'
+        if: env.KIND == 'release'
         run: |
           "$BUILD_TOOLS_TESTS_PROOF" --app Three --version "$VERSION" --out .ci/proof \
             'tests/linux=ThreeCore on Linux=.ci/portable.log' 'tests/apple=ThreeCore and Metal on macOS=.ci/captures/tests.txt'
           swift Tools/AssembleProof.swift .ci/proof .ci/captures .ci/web.png
           (cd .ci/proof && zip -qr ../proof.zip .)
       - name: Save comparison images on failure
-        if: failure()
+        if: failure() && env.KIND == 'release'
         uses: actions/upload-artifact@v4
         with:
           name: comparison
@@ -131,11 +184,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
       - name: Compare with the previous proof
-        if: inputs.run == 'release'
+        if: env.KIND == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
         run: '"$BUILD_TOOLS_PROOF_DIFF" make .ci/proof.zip --out .ci/proof-diff.json'
       - name: Sign once and notarize the Mac app
+        if: env.KIND == 'release' || env.KIND == 'prerelease'
         env:
           THREE_APP_GROUP: ${{ vars.THREE_APP_GROUP }}
           THREE_APPLICATIONS_BUNDLE_IDS: ${{ vars.THREE_APPLICATIONS_BUNDLE_IDS }}
@@ -154,7 +208,44 @@ jobs:
             --rcodesign "$BUILD_TOOLS_RCODESIGN" --dmg "$BUILD_TOOLS_DMG" \
             --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" \
             --out "$RUNNER_TEMP/assets" .ci/packages/Three.ipa .ci/packages/Three.zip
+          # Fail closed before starting another desktop with access to this container.
+          rm -r -- "$keys" "$settings"
+          test ! -e "$keys"
+          test ! -e "$settings"
+          # SignKit copies its inputs to a private tmpfs folder while signing.
+          if compgen -G '/dev/shm/apple-sign-*' >/dev/null; then
+            echo "::error::Signing files remain. Refusing to start Juicebox."
+            exit 1
+          fi
+          trap - EXIT
+      - name: Open the signed Mac download and check its window
+        id: signed_launch
+        if: env.KIND == 'release' || env.KIND == 'prerelease'
+        run: |
+          zip="$RUNNER_TEMP/assets/Three-$VERSION-macos.zip"
+          sha256sum "$zip" > .ci/signed.sha256
+          cp "$zip" .ci/signed.zip
+          chmod a+r .ci/signed.zip
+          mkdir -m 777 signed-window
+          juicebox-ci up
+          juicebox-ci unlocked
+          juicebox-ci run --timeout 360 -- swift Tools/CheckLaunch.swift .ci/signed.zip "$VERSION" signed-window/window.png
+          test ! -e signed-window/window.png
+          cmp "$zip" .ci/signed.zip
+          sha256sum --check .ci/signed.sha256
+      - name: Stop Juicebox after the signed launch
+        if: always() && env.KIND != 'pages' && steps.signed_launch.outcome != 'skipped'
+        run: juicebox-ci down
+      - name: Save the last signed window on launch failure
+        if: failure() && steps.signed_launch.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-window
+          path: signed-window/window.png
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Checksum the downloads and attach the complete draft
+        if: env.KIND == 'release' || env.KIND == 'prerelease'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -172,6 +263,7 @@ jobs:
             "$BUILD_TOOLS_RELEASE" attach "v$VERSION" "$RUNNER_TEMP/proof"
           fi
       - name: Download the draft and propose only a verified release
+        if: env.KIND == 'release' || env.KIND == 'prerelease'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
