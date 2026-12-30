@@ -28,16 +28,19 @@ func visibleWindow(pid: pid_t) -> CGWindowID? {
 // title and controls, without requiring two frames of the movie to match.
 @MainActor
 func hasContent(window: CGWindowID, work: URL) throws -> Bool {
-    let png = work.appendingPathComponent("window.png")
+    let png = work.appendingPathComponent(UUID().uuidString + ".png")
     defer { try? FileManager.default.removeItem(at: png) }
     let shot = Process()
     shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
     shot.arguments = ["-x", "-o", "-l", String(window), png.path]
     try shot.run()
     shot.waitUntilExit()
-    guard shot.terminationStatus == 0, let bitmap = NSBitmapImageRep(data: try Data(contentsOf: png)) else {
+    guard shot.terminationStatus == 0, let data = try? Data(contentsOf: png),
+          let bitmap = NSBitmapImageRep(data: data) else {
+        print("Window \(window) has no readable capture yet (screencapture exit \(shot.terminationStatus))")
         return false
     }
+    try data.write(to: work.appendingPathComponent("last.png"), options: .atomic)
     var colors = Set<Int>()
     for y in 8..<24 {
         for x in 8..<24 {
@@ -46,6 +49,7 @@ func hasContent(window: CGWindowID, work: URL) throws -> Bool {
             colors.insert(Int(c.redComponent * 15) * 256 + Int(c.greenComponent * 15) * 16 + Int(c.blueComponent * 15))
         }
     }
+    print("Window \(window) has \(colors.count) sampled colors")
     return colors.count >= 8
 }
 
@@ -54,7 +58,18 @@ func check(archive: String, version: String) async throws {
     let files = FileManager.default
     let work = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try files.createDirectory(at: work, withIntermediateDirectories: true)
-    defer { try? files.removeItem(at: work) }
+    let last = work.appendingPathComponent("last.png")
+    defer {
+        // Keep a diagnostic on failure only, separate from the fixed-frame proof.
+        if files.fileExists(atPath: last.path) {
+            let diagnostic = files.temporaryDirectory.appendingPathComponent("Three-\(work.lastPathComponent).png")
+            do {
+                try files.moveItem(at: last, to: diagnostic)
+                print("Last signed window capture at", diagnostic.path)
+            } catch { print("Could not retain the last window capture", error) }
+        }
+        try? files.removeItem(at: work)
+    }
     let unpack = Process()
     unpack.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
     unpack.arguments = ["-x", "-k", archive, work.path]
@@ -94,6 +109,7 @@ func check(archive: String, version: String) async throws {
             if Date().timeIntervalSince(appeared) >= 10 {
                 if try hasContent(window: window, work: work) {
                     if painted && !app.isTerminated {
+                        try files.removeItem(at: last)
                         print("Three \(version) signature valid, window drawn in Juicebox")
                         return
                     }
