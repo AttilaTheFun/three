@@ -27,7 +27,7 @@ func visibleWindow(pid: pid_t) -> CGWindowID? {
 // The normal download animates. Sample inside the window, away from its
 // title and controls, without requiring two frames of the movie to match.
 @MainActor
-func hasContent(window: CGWindowID, work: URL) throws -> Bool {
+func hasContent(window: CGWindowID, work: URL, diagnostic: URL) throws -> Bool {
     let png = work.appendingPathComponent(UUID().uuidString + ".png")
     defer { try? FileManager.default.removeItem(at: png) }
     let shot = Process()
@@ -40,7 +40,9 @@ func hasContent(window: CGWindowID, work: URL) throws -> Bool {
         print("Window \(window) has no readable capture yet (screencapture exit \(shot.terminationStatus))")
         return false
     }
-    try data.write(to: work.appendingPathComponent("last.png"), options: .atomic)
+    // Preserve the last readable image in the runner's workspace even if the
+    // next capture hangs or the guest times out. Never include it in proof.zip.
+    try data.write(to: diagnostic, options: .atomic)
     var colors = Set<Int>()
     for y in 8..<24 {
         for x in 8..<24 {
@@ -54,22 +56,11 @@ func hasContent(window: CGWindowID, work: URL) throws -> Bool {
 }
 
 @MainActor
-func check(archive: String, version: String) async throws {
+func check(archive: String, version: String, diagnostic: URL) async throws {
     let files = FileManager.default
     let work = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try files.createDirectory(at: work, withIntermediateDirectories: true)
-    let last = work.appendingPathComponent("last.png")
-    defer {
-        // Keep a diagnostic on failure only, separate from the fixed-frame proof.
-        if files.fileExists(atPath: last.path) {
-            let diagnostic = files.temporaryDirectory.appendingPathComponent("Three-\(work.lastPathComponent).png")
-            do {
-                try files.moveItem(at: last, to: diagnostic)
-                print("Last signed window capture at", diagnostic.path)
-            } catch { print("Could not retain the last window capture", error) }
-        }
-        try? files.removeItem(at: work)
-    }
+    defer { try? files.removeItem(at: work) }
     let unpack = Process()
     unpack.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
     unpack.arguments = ["-x", "-k", archive, work.path]
@@ -107,9 +98,9 @@ func check(archive: String, version: String) async throws {
                 painted = false
             }
             if Date().timeIntervalSince(appeared) >= 10 {
-                if try hasContent(window: window, work: work) {
+                if try hasContent(window: window, work: work, diagnostic: diagnostic) {
                     if painted && !app.isTerminated {
-                        try files.removeItem(at: last)
+                        try files.removeItem(at: diagnostic)
                         print("Three \(version) signature valid, window drawn in Juicebox")
                         return
                     }
@@ -127,8 +118,9 @@ func check(archive: String, version: String) async throws {
 }
 
 do {
-    guard CommandLine.arguments.count == 3 else { throw LaunchFailure("Expected signed ZIP and version") }
-    try await check(archive: CommandLine.arguments[1], version: CommandLine.arguments[2])
+    let args = CommandLine.arguments
+    guard args.count == 4 else { throw LaunchFailure("Expected signed ZIP, version and diagnostic path") }
+    try await check(archive: args[1], version: args[2], diagnostic: URL(fileURLWithPath: args[3]))
 } catch {
     print("Launch check failed", error)
     exit(1)
